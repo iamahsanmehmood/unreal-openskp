@@ -13,7 +13,7 @@ Read these once, in this order:
 ## From issue to merged PR
 
 1. **Pick an issue.** Every piece of work has an issue with a "Done when" list. If you want to do something that has no issue, open one first and wait for a yes. That saves you from building something that is then refused.
-2. **Make a branch** from `main`. Nobody pushes to `main` directly.
+2. **Make a branch** from `main`. Nobody pushes to `main` directly. While the repository is private, GitHub does not enforce this for us, so it is a rule we all keep ourselves.
 3. **Build it, with its tests.** A feature comes with the tests that prove it, in the same PR.
 4. **Run the tests on your PC**: level 1, level 2, and the pictures if anything visible changed.
 5. **Open a PR** with the test report filled in. One issue per PR. Keep it small enough to review in one sitting.
