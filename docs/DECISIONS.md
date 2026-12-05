@@ -48,7 +48,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-08 Interchange.** It is the engine's current import system, the glTF importer is built on it and is a close model for ours, and it has reimport. Datasmith is the other candidate and has scene import built in. Open until the spike compares them on the garden model.
 
-**D-09 Axes and units.** Z stays up, as in SketchUp. Unreal is left-handed and SketchUp is right-handed, so one axis has to flip; flipping Y is the usual choice and keeps X as it is. The baseline report notes where Epic's Datasmith route puts the same model. If it differs, a model imported both ways would not line up, and we discuss which to follow.
+**D-09 Axes and units.** Z stays up, as in SketchUp. Unreal is left-handed and SketchUp is right-handed, so one axis has to flip; flipping Y is the usual choice and keeps X as it is. The [baseline report](reports/baseline.md) (#1) confirmed that Epic's Datasmith route uses the same rule for both geometry and cameras, with zero offset, so a model imported by this plugin lines up with one imported through Datasmith.
 
 **D-10 Front and back as given.** Forum threads about the current tools are full of reversed faces and wrong back materials. OpenSKP already resolves which side shows which material and tests it. Changing that inside the plugin brings the old problems back.
 
