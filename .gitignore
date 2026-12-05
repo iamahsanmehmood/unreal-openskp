@@ -1,0 +1,23 @@
+# Unreal build output and caches
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+*.sln
+*.xcworkspace
+.vs/
+.idea/
+.vscode/
+
+# CMake build of the core tests
+core-tests/build/
+build/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,45 @@
+# Small checks only. Unreal tests run on the developer's PC, not here (docs/TESTING.md).
+# Linux only and about a minute, so this costs almost nothing while the repository is private.
+name: checks
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: No engine files, build output or large binaries
+        run: python tools/repo_checks.py files
+
+      - name: Expected numbers match the models
+        run: |
+          python -m pip install --quiet openskp==1.8.0
+          python tools/repo_checks.py expected
+
+      - name: The PR has a test report
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
+          python tools/repo_checks.py report "$RUNNER_TEMP/pr_body.md"
+
+      # Level 1 (core tests) is added here when core-tests/ exists.
