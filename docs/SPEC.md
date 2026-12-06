@@ -5,14 +5,21 @@ What the plugin does, and how each SketchUp thing becomes an Unreal thing.
 Each rule has a status:
 
 - **Decided**: build it this way. It can still change through a [proposal](../CONTRIBUTING.md#changing-a-decision).
-- **Proposed**: our best guess, written without Unreal in front of us. The spike (issue #2) confirms it or replaces it.
+- **Proposed**: our best guess, not yet tried in Unreal. The issue that builds it confirms it or replaces it.
 - **Open**: not decided yet. The issue that needs it must settle it first.
 
-The reasons are in [DECISIONS.md](DECISIONS.md). The numbers in brackets, like (D-04), point there.
+The reasons are in [DECISIONS.md](DECISIONS.md). The numbers in brackets, like (D-04), point there. The spike (#2, [report](reports/spike.md)) tried the rules on the garden model in Unreal 5.8.3; most rules below were settled by it.
 
 ## 1. What the user gets
 
-A user drags a `.skp` file into the Content Browser, or uses **Import**. The plugin reads the file and creates meshes, materials and textures, and a scene with every part in its place. It works without SketchUp installed, for files from SketchUp 3 up to SketchUp 2027.
+The plugin reads a `.skp` file and creates meshes, materials and textures, and a scene with every part in its place. It works without SketchUp installed, for files from SketchUp 3 up to SketchUp 2027.
+
+There are two ways in, as for Unreal's own glTF import (**Decided, D-19**):
+
+| The user | Gets |
+| --- | --- |
+| Uses **File → Import Into Level** | The assets, and the placed scene in the open level under one root actor |
+| Drags the file into the Content Browser, or uses **Import** there | The assets only: one mesh per component, never one per placement |
 
 0.1 targets Unreal Engine 5.8, on Windows 11 first and Linux second (D-07, D-11).
 
@@ -47,19 +54,35 @@ InstancedScene        metres, Y up; meshes stored once, placements as a tree
    |  OpenSKPCore     no Unreal code: converts to Unreal units and axes, picks names
    v
 Import plan           plain C++ data: meshes, materials, textures, nodes
-   |  OpenSKPImporter editor module: creates the Unreal assets
+   |  OpenSKPImporter editor module: an Interchange translator and pipeline
    v
-Static Meshes, Materials, Textures, and the placed scene
+Static Meshes, Material Instances, Textures, and the placed scene
 ```
 
-**The library (Decided, D-05).** The plugin reads files only through OpenSKP's C++ library, pinned to release 1.8.0 (tag `cpp-v1.8.0`). The copy inside the plugin is never edited. If the library has a bug or is missing something, open an issue in this repository; the maintainers fix it in OpenSKP and release it.
+**The library (Decided, D-05).** The plugin reads files only through OpenSKP's C++ library, pinned to release 1.8.0 (tag `cpp-v1.8.0`). The copy inside the plugin is never edited. If the library has a bug or is missing something, open an issue in this repository; the maintainers fix it in OpenSKP and release it. The changes the spike asked for are tracked in iamahsanmehmood/openskp#833.
 
-**Two layers (Proposed, D-06).** The work is split in two so that most of it can be tested in seconds without starting Unreal:
+**Two layers (Decided, D-06).** The work is split in two so that most of it can be tested in seconds without starting Unreal:
 
-- `OpenSKPCore` has no Unreal headers. It takes the library's scene and makes the import plan: positions in Unreal units, triangle order for Unreal, names, material list. It builds with plain CMake on any machine.
-- `OpenSKPImporter` is the editor module. It turns the import plan into assets and should hold as little logic as possible.
+- `OpenSKPCore` has no Unreal headers. It takes the library's scene and makes the import plan: positions in Unreal units, names, material list, colours. The same folder is built by Unreal's build tool (as a module) and by plain CMake (`core-tests/`).
+- `OpenSKPImporter` is the editor module. It turns the import plan into Interchange nodes and should hold as little logic as possible.
 
-**Which Unreal import system (Open, D-08).** Interchange is the expected choice, with a translator for `.skp` in the style of the engine's glTF translator. The other candidate is a Datasmith translator. The spike decides, with reasons.
+Rules that keep `OpenSKPCore` building in both:
+
+1. Its public header defines `DLLEXPORT`/`DLLIMPORT` itself when Unreal has not (`__declspec` on MSVC, `visibility("default")` on GCC and Clang), because it includes no Unreal header.
+2. Memory it allocates is freed inside it. Unreal's modules replace `operator new`/`delete`, so the import plan is handed over through a class with an out-of-line destructor in `OpenSKPCore`, never freed inline in `OpenSKPImporter`.
+3. File paths: CMake builds it as C++17, Unreal as C++20, where `u8path` is deprecated and `u8string()` returns `std::u8string`. Convert UTF-8 paths in one helper that compiles in both.
+
+**Import system (Decided, D-08): Interchange.** A translator (`UOpenSKPTranslator`, with mesh and texture payloads) registered for `.skp`, and our own pipeline (`UOpenSKPPipeline`), registered for that translator so that every way in uses it.
+
+**The pipeline's settings (Decided, D-18).** Interchange's generic pipeline changes geometry by default. Ours fixes these values, whatever the project's defaults are:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `bBakeMeshes` | false | One mesh per component, not one per placement (the default turned 13 meshes into 99) |
+| `bRecomputeNormals` | false | Normals come from the library (section 5) |
+| `bKeepSectionsSeparate` | true | One section per material (section 5) |
+| `bRemoveDegenerates` | false | Every triangle the library gives is kept |
+| `bBuildNanite` | false | Engine default for 0.1; the class default is true, so it must be set |
 
 ### What the library gives you
 
@@ -69,7 +92,7 @@ One call does the reading. These are the parts of `openskp::InstancedScene` the 
 | --- | --- |
 | `mesh_resources` | Each distinct geometry, stored once. A resource has `primitives`: one per material, with `positions`, `normals`, `uvs`, `indices`. |
 | `scene_hierarchy` | The tree of placements. A node has `name`, `definition_name`, `layer` (the tag), `hidden`, `matrix` (relative to its parent), `mesh_resource_id` and `children`. |
-| `gltf_materials` | Name, base colour, texture index, `double_sided`. |
+| `gltf_materials` | Name, base colour (sRGB, see section 6), texture index, `double_sided`. |
 | `textures` | The image bytes as stored in the file, with their type and file name. No duplicates. |
 | `layer_hidden` | For each tag, whether it is switched off in the file. |
 | `bounds` | The box around the whole placed model. |
@@ -90,15 +113,15 @@ SketchUp works in inches, Z up, right-handed. Unreal works in centimetres, Z up,
 | Library scene point (x, y, z) in metres | (x, z, y) × 100 |
 | The same thing as a SketchUp point (x, y, z) in inches | (x, −y, z) × 2.54 |
 
-So SketchUp's blue axis stays up, and Y is flipped because Unreal is left-handed.
+So SketchUp's blue axis stays up, and Y is flipped because Unreal is left-handed. Normals go through the same axis change as positions.
 
-Flipping one axis mirrors the geometry, and that changes which side of a triangle counts as its front. The plugin must correct for it, so that every face that is a front in SketchUp is a front in Unreal. Whether that means reversing the order of each triangle's corners depends on Unreal's own rule for front faces; the spike confirms it on the garden model (**Proposed**: reverse the order). Normals go through the same axis change as positions.
+**Triangle corner order: keep it as the library gives it (Decided).** The axis swap mirrors the geometry, and Unreal's rule for which side of a triangle is the front is mirrored too, because Unreal is left-handed. The two cancel. The spike measured it on all 616 triangles of the garden model: 616 face the right way with the order kept, 0 with it reversed. A picture with every material one-sided showed no inside-out face.
 
-A node's `matrix` goes through the same change, so that a nested, rotated, scaled or mirrored placement lands exactly where SketchUp shows it.
+A node's `matrix` goes through the same change (M_Unreal = C · M · C⁻¹, where C swaps the second and third axes, and the translation × 100), so that a nested, rotated, scaled or mirrored placement lands exactly where SketchUp shows it. For a mirrored placement Unreal reverses the culling itself when the transform's determinant is negative; do not change the mesh for it.
 
-**Check.** The garden model's box in Unreal is from (−4000, −3000, 0) to (4000, 4000, 506.072) cm, within 0.1 cm. It is in [tests/expected/garden_studio.json](../tests/expected/garden_studio.json) under `bounds.unreal_cm`. The model is not mirrored: the deck is on the side SketchUp shows it. No face is inside out: with a one-sided test material, every wall is visible from outside.
+**Check.** The garden model's box in Unreal is from (−4000, −3000, 0) to (4000, 4000, 506.072) cm, within 0.1 cm. It is in [tests/expected/garden_studio.json](../tests/expected/garden_studio.json) under `bounds.unreal_cm`. The model is not mirrored: the deck is on the side SketchUp shows it. No face is inside out: with a one-sided test material, every wall is visible from outside. A level 1 test compares the triangle normals computed from the corners with the library's normals.
 
-The baseline report (issue #1) also notes where Epic's Datasmith route puts the same model. If it differs from this rule, we discuss which to follow.
+The baseline report (#1) found that Epic's Datasmith route puts the model in exactly the same place.
 
 ## 5. Meshes
 
@@ -110,11 +133,11 @@ The baseline report (issue #1) also notes where Epic's Datasmith route puts the 
 | Every copy of a component (a node with `mesh_resource_id`) | A Static Mesh actor that uses the same asset | Decided |
 | The same component painted differently in two places | Two assets. The library already gives two resources (see `variant_key`). | Decided |
 
-- Normals and texture coordinates come from the library as they are. Do not recompute normals.
-- Do not rely on the order in which the library lists primitives or materials. It is not the same in every language version of OpenSKP, and the expected numbers were made with the Python one. Find things by name; that is why the slots are ordered A to Z.
+- Normals and texture coordinates come from the library as they are. Do not recompute normals (D-18). Hard and soft edges follow from the library's vertex normals.
+- Do not rely on the order in which the library lists primitives or materials. It is not the same in every language version of OpenSKP (iamahsanmehmood/openskp#285), and the expected numbers were made with the Python one. Find things by name; that is why the slots are ordered A to Z.
 - A component placed 40 times creates one mesh asset, not 40. The garden model has 99 placed parts and 13 meshes.
 - Instanced Static Mesh components for many copies of one mesh are a later improvement, not 0.1.
-- Collision, lightmap UVs and Nanite stay at the engine defaults in 0.1 (**Proposed**).
+- Collision, lightmap UVs and Nanite: the engine defaults in 0.1, with Nanite set off explicitly (D-18) (**Decided**).
 
 **Check.** For each mesh in the expected numbers: the number of sections, the material on each section, and the triangle count match. The vertex count is not compared, because Unreal splits vertices by its own rules. If Unreal's mesh build removes triangles, say so in the report; do not loosen the test.
 
@@ -122,18 +145,33 @@ The baseline report (issue #1) also notes where Epic's Datasmith route puts the 
 
 | SketchUp | Unreal | Status |
 | --- | --- | --- |
-| A material | A Material Instance of a parent material that ships with the plugin | Proposed |
-| Colour (`base_color_factor`) | Base colour | Decided |
+| A material | A Material Instance of a parent material that ships with the plugin (D-15) | Decided |
+| Colour (`base_color_factor`) | The `BaseColorFactor` parameter, converted to linear (D-17) | Decided |
 | Texture | Texture asset made from the image bytes in the file, multiplied by the colour as glTF does | Decided |
-| Opacity below 1 (alpha in the colour) | A translucent parent material | Proposed |
-| `double_sided` | Two Sided | Decided |
+| Opacity below 1 (alpha in the colour) | A translucent parent material | Decided |
+| `double_sided` | A Two Sided parent material | Decided |
 | One image used by several materials | One texture asset | Decided |
 
-- Names are the SketchUp names. Section 8 has the rule for characters Unreal does not allow.
-- The plugin ships a small number of parent materials (for example opaque, masked, translucent). The spike proposes the exact set.
-- Texture size in SketchUp (how big one tile is on the face) is already inside the texture coordinates. Do not scale them again.
+**Colours (Decided, D-17).** The library's scene gives each colour as the SketchUp value divided by 255. That is sRGB, even though the field has glTF's name (iamahsanmehmood/openskp#832). Unreal's material parameters are linear, so `OpenSKPCore` converts red, green and blue with the sRGB formula (IEC 61966-2-1). Alpha is not converted. The import plan keeps both values: the linear one goes to Unreal, and the sRGB one is what the tests compare with the expected numbers (within 1/255).
 
-**Check.** 18 materials and 4 textures for the garden model. Names, colours (within 1/255), which have a texture, and Two Sided all match the expected numbers.
+**Parent materials (Decided, D-15).** Six assets in `OpenSKP/Content/Materials/`, with no static switches:
+
+| Parent | Blend mode | Two Sided |
+| --- | --- | --- |
+| `M_OpenSKP_Opaque` | Opaque | no |
+| `M_OpenSKP_Opaque_TwoSided` | Opaque | yes |
+| `M_OpenSKP_Masked` | Masked (clip 0.5) | no |
+| `M_OpenSKP_Masked_TwoSided` | Masked (clip 0.5) | yes |
+| `M_OpenSKP_Translucent` | Translucent | no |
+| `M_OpenSKP_Translucent_TwoSided` | Translucent | yes |
+
+Each one multiplies the texture parameter `BaseColorTexture` (a 1 × 1 white texture by default, also in `OpenSKP/Content/`) by the vector parameter `BaseColorFactor`. Opacity is the texture's alpha times the factor's alpha. Roughness 0.8, metallic 0. The translator creates Material Instance nodes of these parents. It does not let Interchange pick a parent: its default parent ignored the translucent blend mode in the spike, so the glass came out opaque.
+
+- Names are the SketchUp names. Section 8 has the rule for characters Unreal does not allow.
+- Texture size in SketchUp (how big one tile is on the face) is already inside the texture coordinates. Do not scale them again.
+- **Open:** whether the texture's V coordinate must become 1 − V. The spike used no textures. The textures issue settles it first, on `Cedar cladding` and `Deck boards`, against the reference pictures.
+
+**Check.** 18 materials and 4 textures for the garden model. Names, colours (sRGB, within 1/255), which have a texture, and Two Sided all match the expected numbers. `Glass` uses a translucent parent.
 
 ## 7. Front and back of faces
 
@@ -143,7 +181,7 @@ In SketchUp a face has two sides, and each can have its own material. Unreal dra
 
 The library has already worked this out:
 
-- When both sides look the same, the material has `double_sided` set. Make it Two Sided.
+- When both sides look the same, the material has `double_sided` set. Use a Two Sided parent.
 - When the back differs from the front, the back comes as extra triangles facing the other way, listed in `back_triangles`, with their own material.
 - `unpainted_back` marks the back copies of faces that have no paint on either side. Import them like any other triangles.
 
@@ -153,41 +191,47 @@ Rules:
 2. Never "fix" a face by flipping it or by recomputing normals.
 3. The result looks like SketchUp from both sides.
 
-**Check.** A test model with a different material on each side (the maintainers provide it) shows the right material from each side. Pictures from both sides go in the report.
+**Check.** A test model with a different material on each side (the maintainers provide it, #4) shows the right material from each side. Pictures from both sides go in the report.
 
 ## 8. Hierarchy and names
 
 | SketchUp | Unreal | Status |
 | --- | --- | --- |
-| The model | One root actor named after the file | Proposed |
+| The model | One root actor named after the file | Decided |
 | A component instance or group (a node) | An actor under its parent, at the node's transform | Decided |
 | A node with no geometry of its own | An empty actor that keeps its children together | Decided |
-| Node `name` | The actor's label | Decided |
+| Node `name` | The actor's label, unchanged (spaces kept, no number added) | Decided |
 | Definition name | The mesh asset's name | Decided |
 
 - Asset names: replace characters Unreal does not allow with `_`. If two names end up the same, add `_2`, `_3` in the order the library gives them. The same file always gives the same names, so reimport finds its assets.
-- All assets from one file go in one folder named after the file, with `Meshes`, `Materials` and `Textures` inside (**Proposed**).
+- Actor labels keep the SketchUp name as it is. Forty `Deck board` actors are all labelled `Deck board`; Unreal's own names for them may differ, the labels do not.
+- The original SketchUp names are also stored on the assets and actors as Interchange user-defined attributes.
+- All assets from one file go in one folder named after the file, with `StaticMeshes`, `Materials` and `Textures` inside: Interchange's own subfolders (**Decided**).
 - When `name_is_generated` is true, the name was made up by the library because the file has none. Use it anyway.
-- A mirrored placement (negative scale) must show its faces the right way out.
+- A mirrored placement (negative scale) must show its faces the right way out (section 4).
 
 **Check.** The actor tree matches `hierarchy` in the expected numbers: same names and same parents.
 
 ## 9. Tags and hidden things
 
-| SketchUp | Unreal | Status |
-| --- | --- | --- |
-| A tag (layer) on a node | The actor's Layer with the same name | Proposed |
-| A tag switched off in the file (`layer_hidden`) | Its actors are imported but not visible | Proposed |
-| A hidden instance (`hidden`) | The actor is imported but not visible | Proposed |
-| A hidden face | Left out. This is the library's default. | Decided |
+**Decided, D-16.**
 
-Nothing is thrown away because it is hidden. The user can show it again in Unreal.
+| SketchUp | Unreal |
+| --- | --- |
+| A tag (layer) on a node | The actor's Layer with the same name (`AddLayerName` on the scene node) |
+| A tag switched off in the file (`layer_hidden`) | Its actors are imported but not visible |
+| A hidden instance (`hidden`) | The actor is imported but not visible |
+| A hidden face | Left out. This is the library's default. |
+
+Nothing is thrown away because it is hidden. The user can show it again in Unreal. Tags with no actors on them do not appear in the Layers panel in 0.1.
 
 **Check.** The number of actors on each tag matches `tags` in the expected numbers.
 
 ## 10. Import again
 
-**Proposed.** In 0.1, importing the same file again updates the meshes, materials and textures in place. It creates no second copies. Updating actors already placed in a level is 0.2, unless the spike finds that the chosen import system gives it for free.
+**Decided.** In 0.1, importing the same file again updates the meshes, materials and textures in place. It creates no second copies. This needs the translator's node IDs to be the same on every import: build them from the asset names of section 8, never from memory addresses or counters that depend on timing.
+
+Updating actors already placed in a level is 0.2. Interchange already records a scene import asset (`SceneImport_<model>`) that can do it, but files saved before SketchUp 2021 have no IDs for their placements, so 0.2 needs a stable ID made from the path in the tree (parent, definition, position among its siblings) first.
 
 **Check.** Import the garden model twice. The asset count is the same after the second import.
 
@@ -195,23 +239,28 @@ Nothing is thrown away because it is hidden. The user can show it again in Unrea
 
 **Decided.** A file that cannot be read gives one clear message in Unreal's Message Log with the library's own error text. It creates no assets and never crashes the editor.
 
+The file must be read and checked before any Interchange node is made. In the spike, a translator that failed during **Import Into Level** still left an empty `SceneImport_<name>` asset behind, and the import reported success.
+
 **Check.** Three files: zero bytes, a text file renamed to `.skp`, and a real model cut in half. Each gives a message and no assets.
 
 ## 12. Speed
 
-No limit is set yet. Every test report gives the import time for each test model, so that we see changes. A limit is set after the spike.
+No limit is set yet. Every test report gives the import time for each test model, so that we see changes. The spike imported the garden model in 0.34 s (headless) and 0.45 s (editor) on a Ryzen 5 3600; reports are compared with that.
 
 ## 13. Folder layout
 
-**Proposed, D-06.**
+**Decided, D-06.**
 
 ```
 OpenSKP/                     the plugin; this folder goes into a project's Plugins folder
   OpenSKP.uplugin
+  Content/Materials/         the six parent materials and the white texture (section 6)
   Source/
-    ThirdParty/openskp/      OpenSKP C++ 1.8.0 and miniz, not edited
+    ThirdParty/openskp/      OpenSKP C++ 1.8.0, not edited
+    ThirdParty/miniz/        miniz, not edited
+    ThirdParty/stb/          stb_image.h and stb_image_write.h, not edited, until the library ships them (openskp#833)
     OpenSKPCore/             no Unreal headers: scene to import plan
-    OpenSKPImporter/         editor module: import plan to assets
+    OpenSKPImporter/         editor module: the Interchange translator and pipeline
     OpenSKPTests/            Unreal automation tests
 core-tests/                  CMake project: builds OpenSKPCore without Unreal and tests it
 tests/models/                test .skp files
@@ -220,8 +269,14 @@ tools/                       scripts
 docs/
 ```
 
-The library needs miniz. Its glTF and Fragments exporters need TinyGLTF and FlatBuffers, which the plugin does not use. The spike finds out whether those parts can simply be left out of the build. If the library must change for that, the maintainers change it.
+What building the library inside Unreal needs, all in `OpenSKPCore.Build.cs` or in files outside `ThirdParty/`:
+
+- exceptions on; RTTI stays off (the library does not use it);
+- no precompiled headers and no unity build, until openskp#833 removes the name clashes;
+- shadowing warnings off for the library's sources, until openskp#833 renames those variables;
+- `OPENSKP_STATIC_DEFINE`, and the two export headers that the library's CMake would generate (`openskp/export.hpp`, `miniz_export.h`), kept under `OpenSKPCore/Private/ThirdPartyGenerated/`;
+- the library's glTF and Fragments exporters (`glb.cpp`, `instanced_glb.cpp`, `fragments_export.cpp`) and `wasm_api.cpp` left out, which removes TinyGLTF, nlohmann/json and FlatBuffers.
 
 ## 14. After 0.1
 
-In rough order: placed actors updated on reimport, scenes as cameras, attribute data as metadata, instanced components for many copies, loose edges, export to `.skp`, import while the game runs, macOS, Fab.
+In rough order: placed actors updated on reimport, scenes as cameras (Interchange camera nodes support orthographic views, so `Plan` can be a true orthographic camera), attribute data as metadata, instanced components for many copies, loose edges, export to `.skp`, import while the game runs, macOS, Fab.

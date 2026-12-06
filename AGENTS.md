@@ -50,7 +50,8 @@ If logic can live in `OpenSKPCore`, put it there. It is the only part that the r
 
 ## Facts that are easy to get wrong
 
-- The library's scene is in **metres, Y up**. Unreal is **centimetres, Z up, left-handed**. Unreal (X, Y, Z) cm = scene (x, z, y) × 100. One axis flips, so fronts and backs of triangles must be corrected. See SPEC section 4.
+- The library's scene is in **metres, Y up**. Unreal is **centimetres, Z up, left-handed**. Unreal (X, Y, Z) cm = scene (x, z, y) × 100. Keep each triangle's corner order as the library gives it: the axis swap and Unreal's left-handed front-face rule cancel (measured on all 616 triangles of the garden model). See SPEC section 4.
+- The library's colours are **sRGB** (SketchUp value / 255). Convert them to linear for Unreal; compare the sRGB value in tests. See SPEC section 6.
 - A node's `matrix` is relative to its parent, column-major, in the library's frame.
 - Mesh data is stored once per component. 99 placed parts in the garden model use 13 meshes. Do not create a mesh per placement.
 - Back sides of faces arrive as real triangles (`back_triangles`) or as a `double_sided` material. Do not flip faces or recompute normals. See SPEC section 7.

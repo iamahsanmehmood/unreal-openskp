@@ -6,7 +6,7 @@ Every decision that shapes the plugin, with its status and its reason. When you 
 | --- | --- |
 | **Fixed** | A legal or project rule. Not open to change. |
 | **Decided** | Our choice. Build it this way. It changes through a [proposal](../CONTRIBUTING.md#changing-a-decision) when a test or a finding shows it is wrong. |
-| **Proposed** | Written without Unreal in front of us. The spike confirms it or replaces it. |
+| **Proposed** | Not yet tried in Unreal. The issue that builds it confirms it or replaces it. |
 | **Open** | Not decided. The issue that needs it settles it first. |
 
 Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
@@ -18,17 +18,20 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 | D-03 | Read `.skp` files only through OpenSKP | Fixed |
 | D-04 | 0.1 is import only | Decided |
 | D-05 | OpenSKP C++ pinned to 1.8.0, never edited here | Decided |
-| D-06 | Two layers: `OpenSKPCore` without Unreal, `OpenSKPImporter` with it | Proposed |
+| D-06 | Two layers: `OpenSKPCore` without Unreal, `OpenSKPImporter` with it | Decided |
 | D-07 | One Unreal version for 0.1: Unreal Engine 5.8 | Decided |
-| D-08 | Interchange as the import system | Open |
+| D-08 | Interchange as the import system | Decided |
 | D-09 | Unreal (X, Y, Z) cm = SketchUp (x, −y, z) inches × 2.54 | Decided |
 | D-10 | Import front and back triangles as given; never flip or recompute | Decided |
 | D-11 | Windows 11 first, Linux second | Decided |
 | D-12 | Unreal tests run on the developer's PC, not on GitHub | Decided |
 | D-13 | Expected numbers come from OpenSKP, not from Unreal | Decided |
 | D-14 | Private until 0.1, then public | Decided |
-| D-15 | Material Instances of parent materials shipped with the plugin | Proposed |
-| D-16 | Tags become Unreal Layers; hidden things are imported but not visible | Proposed |
+| D-15 | Material Instances of six parent materials shipped with the plugin | Decided |
+| D-16 | Tags become Unreal Layers; hidden things are imported but not visible | Decided |
+| D-17 | Colours are converted from sRGB to linear for Unreal; tests compare sRGB | Decided |
+| D-18 | Our own Interchange pipeline, with the settings that change geometry fixed | Decided |
+| D-19 | Import Into Level places the scene; Content Browser import makes assets only | Decided |
 
 ## Reasons
 
@@ -42,11 +45,11 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-05 Pinned to 1.8.0, never edited here.** The expected numbers are produced by that version. A local edit would make the plugin behave differently from the library everyone else tests. When the library needs to change, the maintainers change it in OpenSKP, release it, and the version here is raised in its own PR together with new expected numbers.
 
-**D-06 Two layers.** Starting the Unreal Editor to run a test takes minutes. Code that does not need Unreal can be tested in seconds, by the developer, by an AI agent, by the reviewers who have no Unreal, and by GitHub for almost no cost. Units, axes, triangle order and naming are exactly the things that go wrong, and none of them needs Unreal. It is Proposed because we have not yet built one module that Unreal's build tool and CMake both compile; the spike tries it.
+**D-06 Two layers.** Starting the Unreal Editor to run a test takes minutes. Code that does not need Unreal can be tested in seconds, by the developer, by an AI agent, by the reviewers who have no Unreal, and by GitHub for almost no cost. Units, axes, triangle order and naming are exactly the things that go wrong, and none of them needs Unreal. The spike (#2) built the same `OpenSKPCore` folder with Unreal's build tool and with CMake, unchanged; the three rules that keep that working are in SPEC section 3.
 
 **D-07 Unreal Engine 5.8.** Each engine version supported means the tests run again on it. For 0.1, one version: 5.8, the one the developer works with. Epic describes 5.8 as the last planned major release of Unreal Engine 5, so it should stay current for a long time. Older 5.x versions can follow after 0.1 if users ask.
 
-**D-08 Interchange.** It is the engine's current import system, the glTF importer is built on it and is a close model for ours, and it has reimport. Datasmith is the other candidate and has scene import built in. Open until the spike compares them on the garden model.
+**D-08 Interchange.** It is the engine's current import system, the glTF importer is built on it and is a close model for ours, and it has reimport. The spike (#2) built a working Interchange translator that imports the garden model exactly, in 0.34 s, with no temporary files. Everything 0.1 needs (meshes, Material Instances, textures, actor layers, visibility, reimport of assets) is in Interchange's own nodes. Datasmith would need extra plugins enabled in every user's project, adds its own runtime classes to the actors, and adds numbers to repeated actor labels; Epic's own recent importer work is on Interchange.
 
 **D-09 Axes and units.** Z stays up, as in SketchUp. Unreal is left-handed and SketchUp is right-handed, so one axis has to flip; flipping Y is the usual choice and keeps X as it is. The [baseline report](reports/baseline.md) (#1) confirmed that Epic's Datasmith route uses the same rule for both geometry and cameras, with zero offset, so a model imported by this plugin lines up with one imported through Datasmith.
 
@@ -60,9 +63,15 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-14 Private until 0.1.** The first weeks are experiments, and a half-working plugin under the OpenSKP name would hurt the add-ons that already have users. It also gives time to check D-02 before anyone else can see the repository.
 
-**D-15 Material Instances.** A few parent materials are easier to review, test and later improve than one generated material graph per SketchUp material. Proposed, because the developer knows Unreal's materials better than we do.
+**D-15 Material Instances.** A few parent materials are easier to review, test and later improve than one generated material graph per SketchUp material. The spike showed that we must ship the parents ourselves: Interchange's default parent ignored the translucent blend mode, so glass came out opaque. Six parents (opaque, masked, translucent, each one- or two-sided) cover every SketchUp material without static switches; the list is in SPEC section 6.
 
-**D-16 Tags and hidden things.** Layers are the closest thing Unreal has to SketchUp's tags. Importing hidden things as not visible, instead of leaving them out, loses nothing. Proposed for the same reason as D-15.
+**D-16 Tags and hidden things.** Layers are the closest thing Unreal has to SketchUp's tags. Importing hidden things as not visible, instead of leaving them out, loses nothing. Interchange scene nodes carry both (`AddLayerName`, `SetCustomActorVisibility`), which the spike checked.
+
+**D-17 Colours.** OpenSKP's scene gives colours as the SketchUp value divided by 255, which is sRGB (iamahsanmehmood/openskp#832). Unreal's material parameters are linear. Without the conversion every colour comes out too light. The tests compare the sRGB value, because that is what the expected numbers hold.
+
+**D-18 Our own pipeline.** With Interchange's generic pipeline, a `.skp` dropped in the Content Browser came in as 99 meshes and 2,632 triangles instead of 13 and 616, because it bakes every placement into its own mesh. It also recomputes normals and can merge sections. A pipeline of our own, registered for our translator, fixes those settings for every way in (SPEC section 3).
+
+**D-19 Two ways in.** Interchange places actors in a level only through **Import Into Level**; a Content Browser import makes assets. Unreal's own glTF and FBX imports work the same way, so users already expect it. A Content Browser import still makes one mesh per component (D-18), so the assets can be placed by hand or reused.
 
 ## Changes
 
@@ -70,4 +79,9 @@ When a decision changes, add a line here: date, ID, what changed, and the propos
 
 | Date | ID | Change | Proposal |
 | --- | --- | --- | --- |
-| | | | |
+| 2026-12-06 | D-06 | Proposed → Decided: one `OpenSKPCore` folder builds with Unreal's build tool and CMake | #2 |
+| 2026-12-06 | D-08 | Open → Decided: Interchange | #2 |
+| 2026-12-06 | D-15 | Proposed → Decided, with the six parents | #2 |
+| 2026-12-06 | D-16 | Proposed → Decided | #2 |
+| 2026-12-06 | D-17, D-18, D-19 | Added from the spike's findings | #2 |
+| 2026-12-06 | SPEC 4 | Triangle corner order: "reverse" (Proposed) → "keep as given" (Decided); 616 of 616 triangles face the right way unchanged | #2 |

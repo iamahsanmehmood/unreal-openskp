@@ -27,13 +27,17 @@ They run on your PC, on the reviewers' PCs, and on GitHub (Linux only).
 
 Unreal automation tests in the `OpenSKPTests` module. Each one imports a test model into an empty project and compares what Unreal holds with the expected numbers.
 
-They run from one command, without clicking through the editor, and write a report file. The usual form is:
+They run from one command, without clicking through the editor, and write a report file. On Unreal 5.8 (checked in the spike, #2):
 
 ```
-UnrealEditor-Cmd <project>.uproject -ExecCmds="Automation RunTests OpenSKP; Quit" -unattended -nullrhi -log
+UnrealEditor-Cmd.exe <project>.uproject -ExecCmds="Automation RunTests OpenSKP; Quit" -unattended -nopause -nullrhi -nosplash -nosound -ReportExportPath="<report folder>" -abslog="<report folder>/UnrealAutomation.log"
 ```
 
-Building that one command (a script in `tools/`, with the exact flags for Unreal 5.8, and a report file as output) is part of the spike.
+`tools/run_unreal_tests.py` wraps it. Things the script must handle:
+
+- **A host project.** `UnrealEditor-Cmd` needs a `.uproject` that enables the plugin. The script makes a minimal one in the git-ignored `build/unreal_host/`, pointing at this repository with `"AdditionalPluginDirectories"`, so nothing of it is committed.
+- **The report file** is `<report folder>/index.json`. Unreal writes it with a UTF-8 byte-order mark, so read it as `utf-8-sig`.
+- **The exit code is not the result.** `UnrealEditor-Cmd` can exit with 0 after a failed test. The script reads `index.json` and fails when `failed` is above 0 or `succeeded` is 0.
 
 They never run on GitHub. The engine is too large for GitHub's machines, and running it there would use up the minutes this repository has.
 
@@ -43,7 +47,9 @@ Numbers do not show a face that is inside out or a texture that is stretched. Pi
 
 For each test model, take one picture from each view listed under `views` in its expected numbers. These are the model's own saved SketchUp scenes, already converted to Unreal centimetres: camera position, target, up direction and angle of view. SketchUp's angle is the vertical one and Unreal's is horizontal, so the file gives both. A view can also list tags that are switched off in it (`hidden_tags`); hide those actors for that picture.
 
-Use the same picture size every time (1280 × 720), default lighting, and no post-processing changes.
+Use the same picture size every time (1280 × 720), the `Template_Default` level with its floor removed, default lighting, and no post-processing changes.
+
+Unreal's default sky light and automatic exposure make colours look lighter than in SketchUp, so a lit picture cannot show whether a colour is right. When a PR changes colours or materials, add one picture of the first view in the **Unlit** view mode: it shows the base colours as they are.
 
 `tests/reference/` holds a SketchUp picture of every view, named `<model>_<view>.jpg`. The reviewer compares yours with it by eye. Lighting and edge lines will differ, and SketchUp's text labels are not imported in 0.1. Shape, position, materials and which side of each face you see must match.
 
