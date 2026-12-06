@@ -83,7 +83,7 @@ What the file holds:
 
 Lists are in name order, A to Z, not in the order the library returns them. Compare by name.
 
-Material names are not always unique. A model with unpainted faces has two materials with no name: the style's front colour and its back colour. A SketchUp material used both one-sided and two-sided appears twice under the same name. Compare such materials by name, colour and Two Sided together.
+Material names are not always unique. A model with unpainted faces has two materials with no name: the style's front colour and its back colour. A SketchUp material used both one-sided and two-sided appears twice under the same name. Compare such materials by name, colour and Two Sided together. The names the plugin gives their assets (`Default`, `Default_2`, `Pink_2`) follow a fixed order: section 8 of the spec (D-20).
 
 **The Python package made the numbers; the plugin uses the C++ library.** `tools/library_check` proves that both give the same numbers. The maintainers run it whenever a model is added or the library version is raised. With OpenSKP C++ 1.8.0 it passes for every model below.
 

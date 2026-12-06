@@ -128,13 +128,13 @@ The baseline report (#1) found that Epic's Datasmith route puts the model in exa
 | SketchUp | Unreal | Status |
 | --- | --- | --- |
 | A component definition or group (one `mesh_resource`) | One Static Mesh asset | Decided |
-| Each material used in it (one `primitive`) | One section with its own material slot. Slots are ordered by material name, A to Z. | Decided |
+| Each material used in it (one `primitive`) | One section with its own material slot. Slots are ordered by the material's asset name (section 8), A to Z. | Decided |
 | Geometry that is not in any component | One Static Mesh named after the file | Decided |
 | Every copy of a component (a node with `mesh_resource_id`) | A Static Mesh actor that uses the same asset | Decided |
 | The same component painted differently in two places | Two assets. The library already gives two resources (see `variant_key`). | Decided |
 
 - Normals and texture coordinates come from the library as they are. Do not recompute normals (D-18). Hard and soft edges follow from the library's vertex normals.
-- Do not rely on the order in which the library lists primitives or materials. It is not the same in every language version of OpenSKP (iamahsanmehmood/openskp#285), and the expected numbers were made with the Python one. Find things by name; that is why the slots are ordered A to Z.
+- Do not rely on the order in which the library lists primitives or materials. It is not the same in every language version of OpenSKP (iamahsanmehmood/openskp#285), and the expected numbers were made with the Python one. Find things by name; that is why the slots are ordered A to Z. Where a material name repeats, find the material by name, colour and Two Sided together (section 8).
 - A component placed 40 times creates one mesh asset, not 40. The garden model has 99 placed parts and 13 meshes.
 - Instanced Static Mesh components for many copies of one mesh are a later improvement, not 0.1.
 - Collision, lightmap UVs and Nanite: the engine defaults in 0.1, with Nanite set off explicitly (D-18) (**Decided**).
@@ -167,7 +167,7 @@ The baseline report (#1) found that Epic's Datasmith route puts the model in exa
 
 Each one multiplies the texture parameter `BaseColorTexture` (a 1 × 1 white texture by default, also in `OpenSKP/Content/`) by the vector parameter `BaseColorFactor`. Opacity is the texture's alpha times the factor's alpha. Roughness 0.8, metallic 0. The translator creates Material Instance nodes of these parents. It does not let Interchange pick a parent: its default parent ignored the translucent blend mode in the spike, so the glass came out opaque.
 
-- Names are the SketchUp names. Section 8 has the rule for characters Unreal does not allow.
+- Names are the SketchUp names. Section 8 has the rule for characters Unreal does not allow, for materials with no name, and for a name that appears twice.
 - Texture size in SketchUp (how big one tile is on the face) is already inside the texture coordinates. Do not scale them again.
 - **Open:** whether the texture's V coordinate must become 1 − V. The spike used no textures. The textures issue settles it first, on `Cedar cladding` and `Deck boards`, against the reference pictures.
 
@@ -203,14 +203,25 @@ Rules:
 | Node `name` | The actor's label, unchanged (spaces kept, no number added) | Decided |
 | Definition name | The mesh asset's name | Decided |
 
-- Asset names: replace characters Unreal does not allow with `_`. If two names end up the same, add `_2`, `_3` in the order the library gives them. The same file always gives the same names, so reimport finds its assets.
+- Asset names: replace characters Unreal does not allow with `_`. If two names end up the same, add `_2`, `_3`: for meshes and textures in the order the library gives them, for materials in the fixed order below. The same file always gives the same names, so reimport finds its assets.
+- Material names (**Decided**, D-20). A material with no name is called `Default`, the name SketchUp itself shows for unpainted faces. The library gives such materials for the style's front and back face colours, and does not say which is which. When several materials end up with the same asset name, the first in this order keeps the name and the next ones get `_2`, `_3`:
+  1. a material that has a SketchUp name, before one that has none;
+  2. by SketchUp name, in character code order;
+  3. one-sided before Two Sided;
+  4. by colour: red, then green, blue and alpha, each as a whole number from 0 to 255 (the sRGB value × 255, rounded), lowest first;
+  5. no texture before a texture, then by the texture's file name;
+  6. opaque, then masked, then translucent.
+
+  A number that would give a name already in use is skipped. Materials that are still equal look the same in every way and keep the library's order. The library's own order is not used before that, because it differs between the language versions (section 5).
 - Actor labels keep the SketchUp name as it is. Forty `Deck board` actors are all labelled `Deck board`; Unreal's own names for them may differ, the labels do not.
-- The original SketchUp names are also stored on the assets and actors as Interchange user-defined attributes.
+- The original SketchUp names are also stored on the assets and actors as Interchange user-defined attributes. For a material with no name the stored name is empty.
 - All assets from one file go in one folder named after the file, with `StaticMeshes`, `Materials` and `Textures` inside: Interchange's own subfolders (**Decided**).
 - When `name_is_generated` is true, the name was made up by the library because the file has none. Use it anyway.
 - A mirrored placement (negative scale) must show its faces the right way out (section 4).
 
 **Check.** The actor tree matches `hierarchy` in the expected numbers: same names and same parents.
+
+**Check (materials).** `unpainted.skp` gives `Default` (110, 130, 180, the style's back colour), `Default_2` (235, 215, 170, its front colour), `Pink` (one-sided) and `Pink_2` (Two Sided), next to `Orange`, `Slate` and `Teal`. `two_sided.skp` gives `Default` (164, 178, 187) and `Default_2` (255, 255, 255). A level 1 test checks both.
 
 ## 9. Tags and hidden things
 

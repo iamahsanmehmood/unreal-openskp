@@ -32,6 +32,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 | D-17 | Colours are converted from sRGB to linear for Unreal; tests compare sRGB | Decided |
 | D-18 | Our own Interchange pipeline, with the settings that change geometry fixed | Decided |
 | D-19 | Import Into Level places the scene; Content Browser import makes assets only | Decided |
+| D-20 | A material with no name is `Default`; equal material names are numbered in a fixed order | Decided |
 
 ## Reasons
 
@@ -73,6 +74,8 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-19 Two ways in.** Interchange places actors in a level only through **Import Into Level**; a Content Browser import makes assets. Unreal's own glTF and FBX imports work the same way, so users already expect it. A Content Browser import still makes one mesh per component (D-18), so the assets can be placed by hand or reused.
 
+**D-20 Material names.** A model with unpainted faces has up to two materials with no name (the style's front and back colours), and a SketchUp material used both one-sided and two-sided appears twice under one name. Unreal needs a name for every asset, and a different one for each. `Default` is what SketchUp calls an unpainted face, so users know it. `Default front` and `Default back` would say more, but the library does not tell the two apart, and a guess from the colour would be wrong for some files. The numbering uses a fixed order (section 8 of the spec) and not the library's, because the C++ and Python versions list materials in different orders: with a fixed order the same file gives the same asset names everywhere, reimport finds its assets, and a test knows which material is `Pink_2`.
+
 ## Changes
 
 When a decision changes, add a line here: date, ID, what changed, and the proposal issue.
@@ -84,4 +87,5 @@ When a decision changes, add a line here: date, ID, what changed, and the propos
 | 2026-12-06 | D-15 | Proposed → Decided, with the six parents | #2 |
 | 2026-12-06 | D-16 | Proposed → Decided | #2 |
 | 2026-12-06 | D-17, D-18, D-19 | Added from the spike's findings | #2 |
+| 2026-12-06 | D-20 | Added: `Default` for a material with no name, a fixed order for equal names | #24 |
 | 2026-12-06 | SPEC 4 | Triangle corner order: "reverse" (Proposed) → "keep as given" (Decided); 616 of 616 triangles face the right way unchanged | #2 |
