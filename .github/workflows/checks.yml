@@ -42,4 +42,8 @@ jobs:
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
           python tools/repo_checks.py report "$RUNNER_TEMP/pr_body.md"
 
-      # Level 1 (core tests) is added here when core-tests/ exists.
+      - name: Level 1 (core tests)
+        run: |
+          cmake -S core-tests -B core-tests/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build core-tests/build --parallel
+          ctest --test-dir core-tests/build --output-on-failure

@@ -1,0 +1,48 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "OpenSKP",
+	"Description": "Imports SketchUp (.skp) models into Unreal Engine 5.8 using OpenSKP.",
+	"Category": "Importers",
+	"CreatedBy": "OpenSKP Contributors",
+	"CreatedByURL": "https://github.com/iamahsanmehmood/unreal-openskp",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"SupportedTargetPlatforms": [
+		"Win64",
+		"Linux"
+	],
+	"Modules": [
+		{
+			"Name": "OpenSKPCore",
+			"Type": "Editor",
+			"LoadingPhase": "None"
+		},
+		{
+			"Name": "OpenSKPImporter",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "OpenSKPTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Interchange",
+			"Enabled": true
+		},
+		{
+			"Name": "InterchangeEditor",
+			"Enabled": true
+		}
+	]
+}
