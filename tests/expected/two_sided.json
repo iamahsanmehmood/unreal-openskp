@@ -1,0 +1,302 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "two_sided.skp",
+    "bytes": 72942,
+    "sha256": "01bba77fa354fa10b91c1ea710bbc3af753af24eb3ad16b9812f86f1564489fb"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.8.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 5,
+    "mesh_sections": 9,
+    "triangles": 18,
+    "back_triangles": 8,
+    "vertices": 36,
+    "materials": 7,
+    "textures": 0,
+    "nodes": 5,
+    "nodes_with_mesh": 5,
+    "hidden_nodes": 0,
+    "max_depth": 1,
+    "tags": 1,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max": [
+        4.826,
+        0.762,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max": [
+        482.6,
+        0.0,
+        76.2
+      ],
+      "size": [
+        482.6,
+        0.0,
+        76.2
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 5
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Group0#1",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 4,
+      "back_triangles": 2,
+      "vertices": 8,
+      "materials": [
+        "Back blue",
+        "Front red"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Group1#1",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 2,
+      "back_triangles": 0,
+      "vertices": 4,
+      "materials": [
+        "Both green"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Group2#1",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 4,
+      "back_triangles": 2,
+      "vertices": 8,
+      "materials": [
+        "",
+        "Front yellow"
+      ]
+    },
+    {
+      "id": "mesh_3",
+      "definition": "Group3#1",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 4,
+      "back_triangles": 2,
+      "vertices": 8,
+      "materials": [
+        "",
+        "Back purple"
+      ]
+    },
+    {
+      "id": "mesh_4",
+      "definition": "Group4#1",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 4,
+      "back_triangles": 2,
+      "vertices": 8,
+      "materials": [
+        "",
+        ""
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "",
+      "base_color": [
+        0.6431,
+        0.698,
+        0.7333,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "",
+      "base_color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Back blue",
+      "base_color": [
+        0.1961,
+        0.3529,
+        0.7451,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Back purple",
+      "base_color": [
+        0.5098,
+        0.2353,
+        0.6275,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Both green",
+      "base_color": [
+        0.2353,
+        0.5882,
+        0.2745,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Front red",
+      "base_color": [
+        0.7843,
+        0.1961,
+        0.1961,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Front yellow",
+      "base_color": [
+        0.8627,
+        0.7451,
+        0.1569,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Front side",
+      "eye_unreal_cm": [
+        363.846,
+        490.183,
+        185.155
+      ],
+      "target_unreal_cm": [
+        241.3,
+        -0.0,
+        38.1
+      ],
+      "up": [
+        -0.06778,
+        -0.2711,
+        0.96016
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "Back side",
+      "eye_unreal_cm": [
+        118.754,
+        -490.183,
+        185.155
+      ],
+      "target_unreal_cm": [
+        241.3,
+        -0.0,
+        38.1
+      ],
+      "up": [
+        0.06778,
+        0.2711,
+        0.96016
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Front red back blue",
+        "definition": "Group0#1",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Same on both sides",
+        "definition": "Group1#1",
+        "tag": "Layer0",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Front only",
+        "definition": "Group2#1",
+        "tag": "Layer0",
+        "mesh": "mesh_2"
+      },
+      {
+        "name": "Back only",
+        "definition": "Group3#1",
+        "tag": "Layer0",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Unpainted",
+        "definition": "Group4#1",
+        "tag": "Layer0",
+        "mesh": "mesh_4"
+      }
+    ]
+  }
+}

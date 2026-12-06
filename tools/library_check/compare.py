@@ -12,14 +12,19 @@ def main(out_path, expected_path):
     rows = [line.rstrip("\n").split("|") for line in open(out_path, encoding="utf-8")]
     problems = []
 
+    # Meshes are matched by definition name: the expected file is in name order,
+    # the library's list is not. Each section prints "<material>," and an
+    # unpainted section has an empty material name, so keep the empty entries.
     meshes = [r for r in rows if r[0] == "mesh"]
     if len(meshes) != len(expected["meshes"]):
         problems.append(f"meshes: {len(meshes)}, expected {len(expected['meshes'])}")
-    for row, want in zip(meshes, expected["meshes"]):
-        got = (row[1], int(row[2]), sorted(x for x in row[3].split(",") if x), int(row[4]), int(row[5]))
-        wanted = (want["definition"], want["sections"], want["materials"], want["triangles"], want["vertices"])
+    got_meshes = sorted((row[1], int(row[2]), sorted(row[3].split(",")[:-1]), int(row[4]), int(row[5]))
+                        for row in meshes)
+    wanted_meshes = sorted((m["definition"], m["sections"], sorted(m["materials"]), m["triangles"], m["vertices"])
+                           for m in expected["meshes"])
+    for got, wanted in zip(got_meshes, wanted_meshes):
         if got != wanted:
-            problems.append(f"mesh {row[1]}: {got}, expected {wanted}")
+            problems.append(f"mesh {got[0]}: {got[1:]}, expected {wanted[0]} {wanted[1:]}")
 
     counts = dict(pair.split("=") for pair in next(r for r in rows if r[0] == "counts")[1:])
     names = {"meshes": "meshes", "sections": "mesh_sections", "triangles": "triangles",
@@ -35,19 +40,27 @@ def main(out_path, expected_path):
         if tags.get(tag["name"], 0) != tag["nodes"]:
             problems.append(f"tag {tag['name']}: {tags.get(tag['name'], 0)} nodes, expected {tag['nodes']}")
 
-    materials = {r[1]: r for r in rows if r[0] == "material"}
-    for want in expected["materials"]:
-        row = materials.get(want["name"])
-        if row is None:
-            problems.append(f"material {want['name']}: missing")
-            continue
+    # Material names are not unique: a model can have two unnamed materials (the
+    # style's front and back colours) or one SketchUp material both one- and
+    # two-sided. So each expected material is matched with an unused library
+    # material that has the same name, colour, texture or not, and Two Sided.
+    def same(row, want):
         colour = [float(x) for x in row[2].split(",")]
-        if any(abs(a - b) > 1e-4 for a, b in zip(colour, want["base_color"])):
-            problems.append(f"material {want['name']}: colour {colour}, expected {want['base_color']}")
-        if (row[3] != "-1") != (want["texture"] is not None):
-            problems.append(f"material {want['name']}: texture differs")
-        if bool(int(row[4])) != want["double_sided"]:
-            problems.append(f"material {want['name']}: double_sided differs")
+        return (row[1] == want["name"]
+                and all(abs(a - b) <= 1e-4 for a, b in zip(colour, want["base_color"]))
+                and (row[3] != "-1") == (want["texture"] is not None)
+                and bool(int(row[4])) == want["double_sided"])
+
+    unused = [r for r in rows if r[0] == "material"]
+    for want in expected["materials"]:
+        match = next((r for r in unused if same(r, want)), None)
+        if match is None:
+            problems.append(f"material {want['name']!r}: none with colour {want['base_color']}, "
+                            f"texture {want['texture'] is not None}, Two Sided {want['double_sided']}")
+        else:
+            unused.remove(match)
+    for row in unused:
+        problems.append(f"material {row[1]!r}: not in the expected numbers")
 
     textures = sorted((r[1], r[2], int(r[3])) for r in rows if r[0] == "texture")
     wanted = sorted((t["filename"], t["mime_type"], t["bytes"]) for t in expected["textures"])

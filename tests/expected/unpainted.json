@@ -1,0 +1,316 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "unpainted.skp",
+    "bytes": 72721,
+    "sha256": "095b11cf724c083be3961e5ee9e69691d9b40bd321993d3f69f23c6da3fd37ac"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.8.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 6,
+    "mesh_sections": 11,
+    "triangles": 90,
+    "back_triangles": 28,
+    "vertices": 147,
+    "materials": 7,
+    "textures": 0,
+    "nodes": 5,
+    "nodes_with_mesh": 5,
+    "hidden_nodes": 0,
+    "max_depth": 1,
+    "tags": 1,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        0.0,
+        0.0,
+        -0.6096
+      ],
+      "max": [
+        5.842,
+        0.6096,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        0.0,
+        -60.96,
+        0.0
+      ],
+      "max": [
+        584.2,
+        0.0,
+        60.96
+      ],
+      "size": [
+        584.2,
+        60.96,
+        60.96
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 5
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Crate",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 38,
+      "materials": [
+        "",
+        ""
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Crate",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 19,
+      "materials": [
+        "Orange"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Crate",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 19,
+      "materials": [
+        "Teal"
+      ]
+    },
+    {
+      "id": "mesh_3",
+      "definition": "Group1#1",
+      "placed": 1,
+      "sections": 3,
+      "triangles": 14,
+      "back_triangles": 2,
+      "vertices": 25,
+      "materials": [
+        "Pink",
+        "Pink",
+        "Slate"
+      ]
+    },
+    {
+      "id": "mesh_4",
+      "definition": "Group2#1",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 4,
+      "back_triangles": 2,
+      "vertices": 8,
+      "materials": [
+        "",
+        ""
+      ]
+    },
+    {
+      "id": "mesh_5",
+      "definition": "ROOT_MODEL",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 38,
+      "materials": [
+        "",
+        ""
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "",
+      "base_color": [
+        0.9216,
+        0.8431,
+        0.6667,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "",
+      "base_color": [
+        0.4314,
+        0.5098,
+        0.7059,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Orange",
+      "base_color": [
+        0.902,
+        0.5098,
+        0.1569,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Pink",
+      "base_color": [
+        0.8627,
+        0.4706,
+        0.6667,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Pink",
+      "base_color": [
+        0.8627,
+        0.4706,
+        0.6667,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Slate",
+      "base_color": [
+        0.3529,
+        0.3922,
+        0.4314,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Teal",
+      "base_color": [
+        0.1569,
+        0.5882,
+        0.5882,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Front",
+      "eye_unreal_cm": [
+        452.826,
+        505.275,
+        351.933
+      ],
+      "target_unreal_cm": [
+        292.1,
+        -30.48,
+        30.48
+      ],
+      "up": [
+        -0.14318,
+        -0.47726,
+        0.86702
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "Back",
+      "eye_unreal_cm": [
+        131.374,
+        -566.235,
+        351.933
+      ],
+      "target_unreal_cm": [
+        292.1,
+        -30.48,
+        30.48
+      ],
+      "up": [
+        0.14318,
+        0.47726,
+        0.86702
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "mesh": "mesh_5",
+    "children": [
+      {
+        "name": "Crate plain",
+        "definition": "Crate",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Crate orange",
+        "definition": "Crate",
+        "tag": "Layer0",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Crate teal",
+        "definition": "Crate",
+        "tag": "Layer0",
+        "mesh": "mesh_2"
+      },
+      {
+        "name": "Partly painted, group pink",
+        "definition": "Group1#1",
+        "tag": "Layer0",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Open sheet",
+        "definition": "Group2#1",
+        "tag": "Layer0",
+        "mesh": "mesh_4"
+      }
+    ]
+  }
+}

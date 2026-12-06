@@ -1,0 +1,418 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "nested_levels.skp",
+    "bytes": 75238,
+    "sha256": "68e1bfbc13de5a3ce44ac47156820c7ab7467c274c52d78aed4a456f5c78e433"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.8.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 6,
+    "mesh_sections": 12,
+    "triangles": 140,
+    "back_triangles": 70,
+    "vertices": 248,
+    "materials": 6,
+    "textures": 0,
+    "nodes": 22,
+    "nodes_with_mesh": 22,
+    "hidden_nodes": 0,
+    "max_depth": 3,
+    "tags": 1,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        -0.6096,
+        -0.0254,
+        -3.048
+      ],
+      "max": [
+        7.0104,
+        6.35,
+        0.6096
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        -60.96,
+        -304.8,
+        -2.54
+      ],
+      "max": [
+        701.04,
+        60.96,
+        635.0
+      ],
+      "size": [
+        762.0,
+        365.76,
+        637.54
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 22
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Desk",
+      "placed": 4,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 42,
+      "materials": [
+        "",
+        "Timber"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Chair",
+      "placed": 8,
+      "sections": 2,
+      "triangles": 40,
+      "back_triangles": 20,
+      "vertices": 66,
+      "materials": [
+        "",
+        "Fabric"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Group3#1",
+      "placed": 4,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 42,
+      "materials": [
+        "",
+        "Rug red"
+      ]
+    },
+    {
+      "id": "mesh_3",
+      "definition": "Room",
+      "placed": 4,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 42,
+      "materials": [
+        "",
+        "Concrete"
+      ]
+    },
+    {
+      "id": "mesh_4",
+      "definition": "Floor",
+      "placed": 2,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 48,
+      "materials": [
+        "",
+        "Steel"
+      ]
+    },
+    {
+      "id": "mesh_5",
+      "definition": "ROOT_MODEL",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 4,
+      "back_triangles": 2,
+      "vertices": 8,
+      "materials": [
+        "",
+        "Concrete"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "",
+      "base_color": [
+        0.6431,
+        0.698,
+        0.7333,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Concrete",
+      "base_color": [
+        0.6667,
+        0.6667,
+        0.6471,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Fabric",
+      "base_color": [
+        0.2353,
+        0.5098,
+        0.3529,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Rug red",
+      "base_color": [
+        0.6667,
+        0.1961,
+        0.1961,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Steel",
+      "base_color": [
+        0.2745,
+        0.2941,
+        0.3333,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Timber",
+      "base_color": [
+        0.5882,
+        0.4118,
+        0.2353,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Overview",
+      "eye_unreal_cm": [
+        -474.795,
+        1149.816,
+        1190.549
+      ],
+      "target_unreal_cm": [
+        320.04,
+        -121.92,
+        316.23
+      ],
+      "up": [
+        0.26694,
+        -0.4271,
+        0.8639
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "Top",
+      "eye_unreal_cm": [
+        320.04,
+        -121.92,
+        13016.23
+      ],
+      "target_unreal_cm": [
+        320.04,
+        -121.92,
+        316.23
+      ],
+      "up": [
+        -0.0,
+        -1.0,
+        -0.0
+      ],
+      "parallel": true,
+      "hidden_tags": [],
+      "ortho_height_cm": 471.488
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "mesh": "mesh_5",
+    "children": [
+      {
+        "name": "Ground floor",
+        "definition": "Floor",
+        "tag": "Layer0",
+        "mesh": "mesh_4",
+        "children": [
+          {
+            "name": "Room west",
+            "definition": "Room",
+            "tag": "Layer0",
+            "mesh": "mesh_3",
+            "children": [
+              {
+                "name": "Desk",
+                "definition": "Desk",
+                "tag": "Layer0",
+                "mesh": "mesh_0"
+              },
+              {
+                "name": "Chair left",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Chair turned",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Rug",
+                "definition": "Group3#1",
+                "tag": "Layer0",
+                "mesh": "mesh_2"
+              }
+            ]
+          },
+          {
+            "name": "Room east",
+            "definition": "Room",
+            "tag": "Layer0",
+            "mesh": "mesh_3",
+            "children": [
+              {
+                "name": "Desk",
+                "definition": "Desk",
+                "tag": "Layer0",
+                "mesh": "mesh_0"
+              },
+              {
+                "name": "Chair left",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Chair turned",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Rug",
+                "definition": "Group3#1",
+                "tag": "Layer0",
+                "mesh": "mesh_2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Upper floor",
+        "definition": "Floor",
+        "tag": "Layer0",
+        "mesh": "mesh_4",
+        "children": [
+          {
+            "name": "Room west",
+            "definition": "Room",
+            "tag": "Layer0",
+            "mesh": "mesh_3",
+            "children": [
+              {
+                "name": "Desk",
+                "definition": "Desk",
+                "tag": "Layer0",
+                "mesh": "mesh_0"
+              },
+              {
+                "name": "Chair left",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Chair turned",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Rug",
+                "definition": "Group3#1",
+                "tag": "Layer0",
+                "mesh": "mesh_2"
+              }
+            ]
+          },
+          {
+            "name": "Room east",
+            "definition": "Room",
+            "tag": "Layer0",
+            "mesh": "mesh_3",
+            "children": [
+              {
+                "name": "Desk",
+                "definition": "Desk",
+                "tag": "Layer0",
+                "mesh": "mesh_0"
+              },
+              {
+                "name": "Chair left",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Chair turned",
+                "definition": "Chair",
+                "tag": "Layer0",
+                "mesh": "mesh_1"
+              },
+              {
+                "name": "Rug",
+                "definition": "Group3#1",
+                "tag": "Layer0",
+                "mesh": "mesh_2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

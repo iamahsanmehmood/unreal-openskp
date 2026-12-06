@@ -1,0 +1,295 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "hidden_tags.skp",
+    "bytes": 77320,
+    "sha256": "a4f22aea695ec1f8a7585a9195a07b2fba694404e4c7c1f60cc5929b64885ce8"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.8.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 3,
+    "mesh_sections": 6,
+    "triangles": 68,
+    "back_triangles": 34,
+    "vertices": 120,
+    "materials": 4,
+    "textures": 0,
+    "nodes": 10,
+    "nodes_with_mesh": 8,
+    "hidden_nodes": 2,
+    "max_depth": 2,
+    "tags": 4,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        0.0,
+        0.0,
+        -1.524
+      ],
+      "max": [
+        3.0988,
+        0.9144,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        0.0,
+        -152.4,
+        0.0
+      ],
+      "max": [
+        309.88,
+        0.0,
+        91.44
+      ],
+      "size": [
+        309.88,
+        152.4,
+        91.44
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Furniture",
+      "hidden": false,
+      "nodes": 3
+    },
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 3
+    },
+    {
+      "name": "Plants",
+      "hidden": false,
+      "nodes": 2
+    },
+    {
+      "name": "Switched off",
+      "hidden": true,
+      "nodes": 2
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Crate",
+      "placed": 5,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 38,
+      "materials": [
+        "",
+        "Wood"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Plant",
+      "placed": 2,
+      "sections": 2,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 42,
+      "materials": [
+        "",
+        "Leaf"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Group4#1",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 20,
+      "back_triangles": 10,
+      "vertices": 40,
+      "materials": [
+        "",
+        "Stone"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "",
+      "base_color": [
+        0.6431,
+        0.698,
+        0.7333,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Leaf",
+      "base_color": [
+        0.2745,
+        0.549,
+        0.2353,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Stone",
+      "base_color": [
+        0.5882,
+        0.5882,
+        0.5686,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Wood",
+      "base_color": [
+        0.6275,
+        0.4314,
+        0.2745,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "All",
+      "eye_unreal_cm": [
+        -62.097,
+        285.528,
+        335.103
+      ],
+      "target_unreal_cm": [
+        154.94,
+        -76.2,
+        45.72
+      ],
+      "up": [
+        0.29104,
+        -0.48507,
+        0.82462
+      ],
+      "parallel": false,
+      "hidden_tags": [
+        "Switched off"
+      ],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "No plants",
+      "eye_unreal_cm": [
+        -62.097,
+        285.528,
+        335.103
+      ],
+      "target_unreal_cm": [
+        154.94,
+        -76.2,
+        45.72
+      ],
+      "up": [
+        0.29104,
+        -0.48507,
+        0.82462
+      ],
+      "parallel": false,
+      "hidden_tags": [
+        "Plants",
+        "Switched off"
+      ],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Visible crate",
+        "definition": "Crate",
+        "tag": "Furniture",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Hidden crate",
+        "definition": "Crate",
+        "tag": "Furniture",
+        "hidden": true,
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Crate on a switched-off tag",
+        "definition": "Crate",
+        "tag": "Switched off",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Plant one",
+        "definition": "Plant",
+        "tag": "Plants",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Plant two",
+        "definition": "Plant",
+        "tag": "Plants",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Group on a switched-off tag",
+        "definition": "Group2#1",
+        "tag": "Switched off",
+        "children": [
+          {
+            "name": "Crate inside",
+            "definition": "Crate",
+            "tag": "Furniture",
+            "mesh": "mesh_0"
+          }
+        ]
+      },
+      {
+        "name": "Hidden group",
+        "definition": "Group3#1",
+        "tag": "Layer0",
+        "hidden": true,
+        "children": [
+          {
+            "name": "Crate inside a hidden group",
+            "definition": "Crate",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          }
+        ]
+      },
+      {
+        "name": "Wall with a hidden top",
+        "definition": "Group4#1",
+        "tag": "Layer0",
+        "mesh": "mesh_2"
+      }
+    ]
+  }
+}

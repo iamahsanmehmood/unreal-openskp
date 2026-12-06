@@ -1,0 +1,1208 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "garden_studio_su2025.skp",
+    "bytes": 757581,
+    "sha256": "da7c0c603b7e461d7992510806fae1400a85dc45dffb1340c676aa469a186db5"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.8.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 13,
+    "mesh_sections": 20,
+    "triangles": 616,
+    "back_triangles": 0,
+    "vertices": 1112,
+    "materials": 18,
+    "textures": 4,
+    "nodes": 99,
+    "nodes_with_mesh": 99,
+    "hidden_nodes": 0,
+    "max_depth": 1,
+    "tags": 9,
+    "scenes": 4
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        -40.0,
+        0.0,
+        -30.0
+      ],
+      "max": [
+        40.0,
+        5.06072,
+        40.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        -4000.0,
+        -3000.0,
+        0.0
+      ],
+      "max": [
+        4000.0,
+        4000.0,
+        506.072
+      ],
+      "size": [
+        8000.0,
+        7000.0,
+        506.072
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Annotations",
+      "hidden": false,
+      "nodes": 0
+    },
+    {
+      "name": "Cabin",
+      "hidden": false,
+      "nodes": 1
+    },
+    {
+      "name": "Deck",
+      "hidden": false,
+      "nodes": 41
+    },
+    {
+      "name": "Fence",
+      "hidden": false,
+      "nodes": 30
+    },
+    {
+      "name": "Furniture",
+      "hidden": false,
+      "nodes": 9
+    },
+    {
+      "name": "Glazing",
+      "hidden": false,
+      "nodes": 0
+    },
+    {
+      "name": "Landscape",
+      "hidden": false,
+      "nodes": 17
+    },
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 0
+    },
+    {
+      "name": "Roof",
+      "hidden": false,
+      "nodes": 1
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Deck board",
+      "placed": 40,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 21,
+      "materials": [
+        "Deck boards"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Chair",
+      "placed": 5,
+      "sections": 1,
+      "triangles": 72,
+      "back_triangles": 0,
+      "vertices": 140,
+      "materials": [
+        "Chair white"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Planter",
+      "placed": 2,
+      "sections": 2,
+      "triangles": 56,
+      "back_triangles": 0,
+      "vertices": 120,
+      "materials": [
+        "Foliage 2",
+        "Terracotta"
+      ]
+    },
+    {
+      "id": "mesh_3",
+      "definition": "Stepping stone",
+      "placed": 8,
+      "sections": 1,
+      "triangles": 32,
+      "back_triangles": 0,
+      "vertices": 54,
+      "materials": [
+        "Stone"
+      ]
+    },
+    {
+      "id": "mesh_4",
+      "definition": "Tree",
+      "placed": 8,
+      "sections": 2,
+      "triangles": 44,
+      "back_triangles": 0,
+      "vertices": 102,
+      "materials": [
+        "Bark",
+        "Foliage 1"
+      ]
+    },
+    {
+      "id": "mesh_5",
+      "definition": "Fence post",
+      "placed": 29,
+      "sections": 1,
+      "triangles": 24,
+      "back_triangles": 0,
+      "vertices": 48,
+      "materials": [
+        "Fence timber"
+      ]
+    },
+    {
+      "id": "mesh_6",
+      "definition": "Garden studio",
+      "placed": 1,
+      "sections": 5,
+      "triangles": 138,
+      "back_triangles": 0,
+      "vertices": 209,
+      "materials": [
+        "Anthracite frame",
+        "Cedar cladding",
+        "Glass",
+        "Oak floor",
+        "White interior"
+      ]
+    },
+    {
+      "id": "mesh_7",
+      "definition": "Roof",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Fascia",
+        "Roof metal"
+      ]
+    },
+    {
+      "id": "mesh_8",
+      "definition": "Lawn",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 2,
+      "back_triangles": 0,
+      "vertices": 4,
+      "materials": [
+        "Lawn"
+      ]
+    },
+    {
+      "id": "mesh_9",
+      "definition": "Deck frame",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 22,
+      "materials": [
+        "Fence timber"
+      ]
+    },
+    {
+      "id": "mesh_10",
+      "definition": "Table",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 104,
+      "back_triangles": 0,
+      "vertices": 168,
+      "materials": [
+        "Table teak"
+      ]
+    },
+    {
+      "id": "mesh_11",
+      "definition": "Desk",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 36,
+      "back_triangles": 0,
+      "vertices": 72,
+      "materials": [
+        "Desk birch"
+      ]
+    },
+    {
+      "id": "mesh_12",
+      "definition": "Fence rails",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 72,
+      "back_triangles": 0,
+      "vertices": 128,
+      "materials": [
+        "Fence timber"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "Anthracite frame",
+      "base_color": [
+        0.2039,
+        0.2157,
+        0.2353,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Bark",
+      "base_color": [
+        0.3608,
+        0.2745,
+        0.2039,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Cedar cladding",
+      "base_color": [
+        0.5725,
+        0.3529,
+        0.2235,
+        1.0
+      ],
+      "texture": 2,
+      "double_sided": true,
+      "alpha_mode": "MASK"
+    },
+    {
+      "name": "Chair white",
+      "base_color": [
+        0.9333,
+        0.9333,
+        0.9176,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Deck boards",
+      "base_color": [
+        0.5843,
+        0.5137,
+        0.4353,
+        1.0
+      ],
+      "texture": 0,
+      "double_sided": true,
+      "alpha_mode": "MASK"
+    },
+    {
+      "name": "Desk birch",
+      "base_color": [
+        0.8392,
+        0.7451,
+        0.5882,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Fascia",
+      "base_color": [
+        0.1569,
+        0.1647,
+        0.1765,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Fence timber",
+      "base_color": [
+        0.4784,
+        0.3843,
+        0.2902,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Foliage 1",
+      "base_color": [
+        0.2902,
+        0.4706,
+        0.2275,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Foliage 2",
+      "base_color": [
+        0.3765,
+        0.5412,
+        0.251,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Glass",
+      "base_color": [
+        0.6667,
+        0.8039,
+        0.8824,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Lawn",
+      "base_color": [
+        0.3529,
+        0.5059,
+        0.2314,
+        1.0
+      ],
+      "texture": 3,
+      "double_sided": true,
+      "alpha_mode": "MASK"
+    },
+    {
+      "name": "Oak floor",
+      "base_color": [
+        0.7686,
+        0.6275,
+        0.4627,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Roof metal",
+      "base_color": [
+        0.2745,
+        0.2902,
+        0.3059,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Stone",
+      "base_color": [
+        0.6588,
+        0.6431,
+        0.6118,
+        1.0
+      ],
+      "texture": 1,
+      "double_sided": true,
+      "alpha_mode": "MASK"
+    },
+    {
+      "name": "Table teak",
+      "base_color": [
+        0.5882,
+        0.3922,
+        0.2353,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Terracotta",
+      "base_color": [
+        0.7059,
+        0.3765,
+        0.2431,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "White interior",
+      "base_color": [
+        0.9255,
+        0.9176,
+        0.8941,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [
+    {
+      "filename": "tex/deck_board.png",
+      "mime_type": "image/png",
+      "bytes": 122444,
+      "sha256": "5221740e0257d6970a61789849cd7cf796ce3c0170760fb25ac4828d33c79005"
+    },
+    {
+      "filename": "tex/stone.png",
+      "mime_type": "image/png",
+      "bytes": 103493,
+      "sha256": "0b10613dca11b179feaa01fa904ccc88e445b43156afec29c275aa5e65b7f87a"
+    },
+    {
+      "filename": "tex/cedar_cladding.png",
+      "mime_type": "image/png",
+      "bytes": 76764,
+      "sha256": "10491b0967ea826d4908baaab782b523c05605c9af0f3c826a3a4719539a67ca"
+    },
+    {
+      "filename": "tex/lawn.png",
+      "mime_type": "image/png",
+      "bytes": 330245,
+      "sha256": "6699f87d57da903773fc2dc0cc37d056d27633455141014ffe12bfc7edaf8810"
+    }
+  ],
+  "views": [
+    {
+      "name": "Garden",
+      "eye_unreal_cm": [
+        -950.0,
+        1300.0,
+        520.0
+      ],
+      "target_unreal_cm": [
+        30.0,
+        60.0,
+        120.0
+      ],
+      "up": [
+        0.15213,
+        -0.19249,
+        0.96944
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 40.0,
+      "fov_horizontal_degrees_16_9": 65.81
+    },
+    {
+      "name": "Deck",
+      "eye_unreal_cm": [
+        460.0,
+        680.0,
+        175.0
+      ],
+      "target_unreal_cm": [
+        -20.0,
+        -40.0,
+        120.0
+      ],
+      "up": [
+        -0.03519,
+        -0.05278,
+        0.99799
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 55.0,
+      "fov_horizontal_degrees_16_9": 85.566
+    },
+    {
+      "name": "Inside",
+      "eye_unreal_cm": [
+        -600.0,
+        650.0,
+        900.0
+      ],
+      "target_unreal_cm": [
+        -10.0,
+        -140.0,
+        60.0
+      ],
+      "up": [
+        0.38805,
+        -0.51959,
+        0.76122
+      ],
+      "parallel": false,
+      "hidden_tags": [
+        "Roof",
+        "Annotations"
+      ],
+      "fov_vertical_degrees": 38.0,
+      "fov_horizontal_degrees_16_9": 62.945
+    },
+    {
+      "name": "Plan",
+      "eye_unreal_cm": [
+        0.0,
+        100.0,
+        4000.0
+      ],
+      "target_unreal_cm": [
+        0.0,
+        100.0,
+        0.0
+      ],
+      "up": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "parallel": true,
+      "hidden_tags": [],
+      "ortho_height_cm": 1700.0
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Deck board",
+        "definition": "Deck board",
+        "tag": "Deck",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Chair 1",
+        "definition": "Chair",
+        "tag": "Furniture",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Chair 2",
+        "definition": "Chair",
+        "tag": "Furniture",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Chair 3",
+        "definition": "Chair",
+        "tag": "Furniture",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Chair 4",
+        "definition": "Chair",
+        "tag": "Furniture",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Planter 1",
+        "definition": "Planter",
+        "tag": "Furniture",
+        "mesh": "mesh_2"
+      },
+      {
+        "name": "Planter 2",
+        "definition": "Planter",
+        "tag": "Furniture",
+        "mesh": "mesh_2"
+      },
+      {
+        "name": "Desk chair",
+        "definition": "Chair",
+        "tag": "Furniture",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Stepping stone",
+        "definition": "Stepping stone",
+        "tag": "Landscape",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Tree",
+        "definition": "Tree",
+        "tag": "Landscape",
+        "mesh": "mesh_4"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Fence post",
+        "definition": "Fence post",
+        "tag": "Fence",
+        "mesh": "mesh_5"
+      },
+      {
+        "name": "Garden studio",
+        "definition": "Garden studio",
+        "tag": "Cabin",
+        "mesh": "mesh_6"
+      },
+      {
+        "name": "Roof",
+        "definition": "Roof",
+        "tag": "Roof",
+        "mesh": "mesh_7"
+      },
+      {
+        "name": "Lawn",
+        "definition": "Lawn",
+        "tag": "Landscape",
+        "mesh": "mesh_8"
+      },
+      {
+        "name": "Deck frame",
+        "definition": "Deck frame",
+        "tag": "Deck",
+        "mesh": "mesh_9"
+      },
+      {
+        "name": "Table",
+        "definition": "Table",
+        "tag": "Furniture",
+        "mesh": "mesh_10"
+      },
+      {
+        "name": "Desk",
+        "definition": "Desk",
+        "tag": "Furniture",
+        "mesh": "mesh_11"
+      },
+      {
+        "name": "Fence rails",
+        "definition": "Fence rails",
+        "tag": "Fence",
+        "mesh": "mesh_12"
+      }
+    ]
+  }
+}

@@ -83,9 +83,34 @@ What the file holds:
 
 Lists are in name order, A to Z, not in the order the library returns them. Compare by name.
 
-**The Python package made the numbers; the plugin uses the C++ library.** `tools/library_check` proves that both give the same numbers. The maintainers run it whenever a model is added or the library version is raised. For `garden_studio.skp` it passes with OpenSKP C++ 1.8.0.
+Material names are not always unique. A model with unpainted faces has two materials with no name: the style's front colour and its back colour. A SketchUp material used both one-sided and two-sided appears twice under the same name. Compare such materials by name, colour and Two Sided together.
 
-The first model is `garden_studio.skp`: 13 meshes, 20 sections, 616 triangles, 18 materials, 4 textures, 99 placed parts, 9 tags.
+**The Python package made the numbers; the plugin uses the C++ library.** `tools/library_check` proves that both give the same numbers. The maintainers run it whenever a model is added or the library version is raised. With OpenSKP C++ 1.8.0 it passes for every model below.
+
+## The test models
+
+All of them are ours: drawn by a script (`garden_studio.skp` by OpenSKP's writer, the others by SketchUp 2025 running [tools/sketchup/build_test_models.rb](../tools/sketchup/README.md)).
+
+| Model | What it tests | Meshes | Sections | Triangles | Materials | Placed parts | Scenes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `garden_studio.skp` | A whole small project: textures, glass, tags, 40 placements of one part | 13 | 20 | 616 | 18 | 99 | 4 |
+| `nested_levels.skp` | Components three levels deep (Floor > Room > Desk), a group inside a component, loose faces in the model itself | 6 | 12 | 140 | 6 | 22 | 2 |
+| `mirrored_scaled.skp` | One lopsided part placed mirrored on each axis, scaled unevenly, upside down, and inside a mirrored parent. The red end shows which way round each one is | 2 | 6 | 64 | 3 | 13 | 2 |
+| `two_sided.skp` | Single faces painted front only, back only, both the same, each side different, and not at all | 5 | 9 | 18 | 7 | 5 | 2 |
+| `unpainted.skp` | Faces with no paint: loose, in a component, in placements painted as a whole, in a group with one painted face, and an open sheet. The style's face colours are cream (front) and blue (back) | 6 | 11 | 90 | 7 | 5 | 2 |
+| `hidden_tags.skp` | Hidden parts, a hidden group, a tag that is off, a tag hidden in one scene only, a hidden face | 3 | 6 | 68 | 4 | 10 | 2 |
+| `garden_studio_su2017.skp` | The garden saved by SketchUp 2025 as a SketchUp 2017 file | 13 | 20 | 616 | 18 | 99 | 0 (see below) |
+| `garden_studio_su2025.skp` | The garden saved by SketchUp 2025 in its own format (SketchUp 2021 and later) | 13 | 20 | 616 | 18 | 99 | 4 |
+
+Notes:
+
+- The two garden copies have no pictures of their own. They are the same model, so compare them with the `garden_studio_*.jpg` pictures.
+- In `garden_studio_su2017.skp`, OpenSKP 1.8.0 reads no scenes, although SketchUp shows four (iamahsanmehmood/openskp#836). The expected numbers record what the library gives today.
+- In both garden copies `Glass` is opaque, and SketchUp agrees. In `garden_studio.skp` the library reads it as translucent, but SketchUp shows it opaque (iamahsanmehmood/openskp#837). The plugin follows the library; the expected numbers will change when the library does.
+
+## Damaged files
+
+`tests/damaged/` holds three files that are not valid models (zero bytes, text, a model cut in half). Section 11 of the spec says what the plugin does with them; [tests/damaged/README.md](../tests/damaged/README.md) gives the library's message for each.
 
 ## The test report
 

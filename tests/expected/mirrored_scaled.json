@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "mirrored_scaled.skp",
+    "bytes": 72038,
+    "sha256": "68075af0a699ceda312400e0aa7f022b4b24006d30c163d50fb9b6e07bf97ca1"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.8.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 2,
+    "mesh_sections": 6,
+    "triangles": 64,
+    "back_triangles": 32,
+    "vertices": 106,
+    "materials": 3,
+    "textures": 0,
+    "nodes": 13,
+    "nodes_with_mesh": 11,
+    "hidden_nodes": 0,
+    "max_depth": 2,
+    "tags": 1,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        0.0,
+        -0.0,
+        -3.6576
+      ],
+      "max": [
+        8.382,
+        0.3048,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        0.0,
+        -365.76,
+        -0.0
+      ],
+      "max": [
+        838.2,
+        0.0,
+        30.48
+      ],
+      "size": [
+        838.2,
+        365.76,
+        30.48
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 13
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "L block",
+      "placed": 10,
+      "sections": 3,
+      "triangles": 40,
+      "back_triangles": 20,
+      "vertices": 66,
+      "materials": [
+        "",
+        "Marker red",
+        "Sand"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Group1#1",
+      "placed": 1,
+      "sections": 3,
+      "triangles": 24,
+      "back_triangles": 12,
+      "vertices": 40,
+      "materials": [
+        "",
+        "Marker red",
+        "Sand"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "",
+      "base_color": [
+        0.6431,
+        0.698,
+        0.7333,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Marker red",
+      "base_color": [
+        0.7843,
+        0.1569,
+        0.1569,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Sand",
+      "base_color": [
+        0.8431,
+        0.7647,
+        0.5882,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": false,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Front",
+      "eye_unreal_cm": [
+        644.604,
+        568.798,
+        541.415
+      ],
+      "target_unreal_cm": [
+        419.1,
+        -182.88,
+        15.24
+      ],
+      "up": [
+        -0.16002,
+        -0.5334,
+        0.83059
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "Top",
+      "eye_unreal_cm": [
+        419.1,
+        -182.88,
+        12715.24
+      ],
+      "target_unreal_cm": [
+        419.1,
+        -182.88,
+        15.24
+      ],
+      "up": [
+        -0.0,
+        -1.0,
+        -0.0
+      ],
+      "parallel": true,
+      "hidden_tags": [],
+      "ortho_height_cm": 518.636
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Original",
+        "definition": "L block",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Mirrored X",
+        "definition": "L block",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Mirrored Y",
+        "definition": "L block",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Scaled 2 1 0.5",
+        "definition": "L block",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Mirrored and turned",
+        "definition": "L block",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Upside down",
+        "definition": "L block",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Pair",
+        "definition": "Pair",
+        "tag": "Layer0",
+        "children": [
+          {
+            "name": "Inner original",
+            "definition": "L block",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          },
+          {
+            "name": "Inner mirrored",
+            "definition": "L block",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          }
+        ]
+      },
+      {
+        "name": "Pair mirrored",
+        "definition": "Pair",
+        "tag": "Layer0",
+        "children": [
+          {
+            "name": "Inner original",
+            "definition": "L block",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          },
+          {
+            "name": "Inner mirrored",
+            "definition": "L block",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          }
+        ]
+      },
+      {
+        "name": "Mirrored group",
+        "definition": "Group1#1",
+        "tag": "Layer0",
+        "mesh": "mesh_1"
+      }
+    ]
+  }
+}
