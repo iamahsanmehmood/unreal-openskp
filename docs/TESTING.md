@@ -33,11 +33,23 @@ They run from one command, without clicking through the editor, and write a repo
 UnrealEditor-Cmd.exe <project>.uproject -ExecCmds="Automation RunTests OpenSKP; Quit" -unattended -nopause -nullrhi -nosplash -nosound -ReportExportPath="<report folder>" -abslog="<report folder>/UnrealAutomation.log"
 ```
 
-`tools/run_unreal_tests.py` wraps it. Things the script must handle:
+`tools/run_unreal_tests.py` builds the plugin and runs that command. Pass the Unreal Engine 5.8 folder with `--ue-root` or the `UE_ROOT` environment variable:
+
+```
+python tools/run_unreal_tests.py --ue-root "<UE_ROOT>"
+```
+
+or, once `UE_ROOT` is set in your shell:
+
+```
+python tools/run_unreal_tests.py
+```
+
+By default it writes the report and log to `build/unreal_report/` (`--report-dir` changes that; `--test-filter` runs a subset; `--skip-build` re-runs without compiling again). What the script handles:
 
 - **A host project.** `UnrealEditor-Cmd` needs a `.uproject` that enables the plugin. The script makes a minimal one in the git-ignored `build/unreal_host/`, pointing at this repository with `"AdditionalPluginDirectories"`, so nothing of it is committed.
-- **The report file** is `<report folder>/index.json`. Unreal writes it with a UTF-8 byte-order mark, so read it as `utf-8-sig`.
-- **The exit code is not the result.** `UnrealEditor-Cmd` can exit with 0 after a failed test. The script reads `index.json` and fails when `failed` is above 0 or `succeeded` is 0.
+- **The report file** is `<report folder>/index.json`. Unreal writes it with a UTF-8 byte-order mark, so the script reads it as `utf-8-sig`.
+- **The exit code is not the result.** `UnrealEditor-Cmd` can exit with 0 after a failed test. The script reads `index.json`, prints the passed, failed and not-run counts, and exits non-zero when `failed` is above 0 or `succeeded` is 0.
 
 They never run on GitHub. The engine is too large for GitHub's machines, and running it there would use up the minutes this repository has.
 
