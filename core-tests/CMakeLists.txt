@@ -5,44 +5,16 @@ set(OPENSKP_PLUGIN_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../OpenSKP/Source")
 set(OPENSKP_CORE_DIR "${OPENSKP_PLUGIN_SOURCE}/OpenSKPCore")
 set(OPENSKP_THIRDPARTY_DIR "${OPENSKP_PLUGIN_SOURCE}/ThirdParty")
 
-# Exact third-party translation units compiled by OpenSKPCore (SPEC section 13).
-# Left out: glb.cpp, instanced_glb.cpp, fragments_export.cpp, and wasm_api.cpp.
-set(OPENSKP_THIRDPARTY_UNITS
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_codegen.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_core.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_create.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_curves.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_dxf_export.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_earcut.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_edit.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_errors.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_face_groups.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_geometry.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_glb_textures.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_ifc_export.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_instanced_scene.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_json_export.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_legacy.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_model.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_obj_export.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_observability.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_pages_dimensions.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_parser.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_ply_export.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_scene.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_stl_export.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_tlv.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_transforms.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_triangulator.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/openskp_vff.cpp"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/tp_miniz.c"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/tp_miniz_tdef.c"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/tp_miniz_tinfl.c"
-  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/tp_miniz_zip.c"
+# Keep CMake's file lists in lockstep with what UnrealBuildTool compiles in OpenSKPCore.
+file(GLOB OPENSKP_CORE_OWN_SOURCES
+  CONFIGURE_DEPENDS
+  "${OPENSKP_CORE_DIR}/Private/*.cpp"
 )
 
-set(OPENSKP_CORE_OWN_SOURCES
-  "${OPENSKP_CORE_DIR}/Private/SceneSummary.cpp"
+file(GLOB OPENSKP_THIRDPARTY_UNITS
+  CONFIGURE_DEPENDS
+  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/*.cpp"
+  "${OPENSKP_CORE_DIR}/Private/ThirdPartyUnits/*.c"
 )
 
 if(MSVC)
@@ -69,7 +41,7 @@ target_include_directories(OpenSKPCore
     "${OPENSKP_THIRDPARTY_DIR}/stb"
 )
 
-target_compile_definitions(OpenSKPCore PRIVATE OPENSKP_STATIC_DEFINE)
+target_compile_definitions(OpenSKPCore PUBLIC OPENSKP_STATIC_DEFINE)
 if(MSVC)
   target_compile_definitions(OpenSKPCore PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
@@ -78,6 +50,11 @@ enable_testing()
 
 add_executable(core_tests core_tests.cpp)
 target_link_libraries(core_tests PRIVATE OpenSKPCore)
+target_include_directories(core_tests SYSTEM PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
+  "${OPENSKP_THIRDPARTY_DIR}/openskp/include"
+  "${OPENSKP_CORE_DIR}/Private/ThirdPartyGenerated"
+)
 target_compile_options(core_tests PRIVATE
   $<$<CXX_COMPILER_ID:MSVC>:/W4>
   $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>
@@ -86,4 +63,8 @@ target_compile_definitions(core_tests PRIVATE
   OPENSKP_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
-add_test(NAME garden_studio_meshes COMMAND core_tests)
+add_test(NAME garden_studio_plan COMMAND core_tests garden_studio_plan)
+add_test(NAME garden_studio_triangle_winding COMMAND core_tests garden_studio_triangle_winding)
+add_test(NAME material_naming_d20 COMMAND core_tests material_naming_d20)
+add_test(NAME nested_and_mirrored_plans COMMAND core_tests nested_and_mirrored_plans)
+add_test(NAME names_and_damaged_files COMMAND core_tests names_and_damaged_files)

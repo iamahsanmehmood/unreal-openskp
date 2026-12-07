@@ -148,6 +148,7 @@ The baseline report (#1) found that Epic's Datasmith route puts the model in exa
 | A material | A Material Instance of a parent material that ships with the plugin (D-15) | Decided |
 | Colour (`base_color_factor`) | The `BaseColorFactor` parameter, converted to linear (D-17) | Decided |
 | Texture | Texture asset made from the image bytes in the file, multiplied by the colour as glTF does | Decided |
+| Texture with opacity 1 | A masked parent material (clip 0.5), as OpenSKP's glTF writer does | Decided |
 | Opacity below 1 (alpha in the colour) | A translucent parent material | Decided |
 | `double_sided` | A Two Sided parent material | Decided |
 | One image used by several materials | One texture asset | Decided |
@@ -203,7 +204,7 @@ Rules:
 | Node `name` | The actor's label, unchanged (spaces kept, no number added) | Decided |
 | Definition name | The mesh asset's name | Decided |
 
-- Asset names: replace characters Unreal does not allow with `_`. If two names end up the same, add `_2`, `_3`: for meshes and textures in the order the library gives them, for materials in the fixed order below. The same file always gives the same names, so reimport finds its assets.
+- Asset names: replace characters Unreal does not allow with `_`. If two names end up the same, add `_2`, `_3`: for meshes and textures in the order the library gives them, for materials in the fixed order below. Names are compared without regard to case. The same file always gives the same names, so reimport finds its assets.
 - Material names (**Decided**, D-20). A material with no name is called `Default`, the name SketchUp itself shows for unpainted faces. The library gives such materials for the style's front and back face colours, and does not say which is which. When several materials end up with the same asset name, the first in this order keeps the name and the next ones get `_2`, `_3`:
   1. a material that has a SketchUp name, before one that has none;
   2. by SketchUp name, in character code order;

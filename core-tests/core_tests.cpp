@@ -1,82 +1,791 @@
-#include <cctype>
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
+#include <nlohmann/json.hpp>
+#include <openskp/instanced_scene.hpp>
+
+#include "OpenSKPCore/ImportPlan.h"
 #include "OpenSKPCore/SceneSummary.h"
 
 namespace {
+
+using json = nlohmann::json;
+using namespace openskp_unreal;
+
+struct TestContext {
+    int failures = 0;
+
+    void Fail(const std::string& msg) {
+        std::cerr << "FAIL  " << msg << "\n";
+        ++failures;
+    }
+
+    void Check(bool condition, const std::string& msg) {
+        if (!condition) {
+            Fail(msg);
+        }
+    }
+
+    template <typename A, typename B>
+    void CheckEq(const A& actual, const B& expected, const std::string& label) {
+        if (!(actual == expected)) {
+            std::ostringstream oss;
+            oss << label << ": got '" << actual << "', expected '" << expected << "'";
+            Fail(oss.str());
+        }
+    }
+
+    void CheckNear(double actual, double expected, double tol, const std::string& label) {
+        if (!std::isfinite(actual) || std::abs(actual - expected) > tol) {
+            std::ostringstream oss;
+            oss << label << ": got " << actual << ", expected " << expected << " (tol " << tol << ")";
+            Fail(oss.str());
+        }
+    }
+};
 
 std::string PathToUtf8String(const std::filesystem::path& p) {
     const auto u8 = p.u8string();
     return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 }
 
-bool ReadExpectedMeshCount(const std::filesystem::path& json_path, std::size_t& out_meshes) {
-    std::ifstream in(json_path);
+std::string AsciiLower(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char ch : s) {
+        const unsigned char uc = static_cast<unsigned char>(ch);
+        out.push_back((uc >= 'A' && uc <= 'Z') ? static_cast<char>(uc - 'A' + 'a') : ch);
+    }
+    return out;
+}
+
+std::array<int, 4> RoundRgba255(const std::array<float, 4>& rgba) {
+    return {
+        static_cast<int>(std::lround(static_cast<double>(rgba[0]) * 255.0)),
+        static_cast<int>(std::lround(static_cast<double>(rgba[1]) * 255.0)),
+        static_cast<int>(std::lround(static_cast<double>(rgba[2]) * 255.0)),
+        static_cast<int>(std::lround(static_cast<double>(rgba[3]) * 255.0)),
+    };
+}
+
+std::array<int, 4> RoundJsonRgba255(const json& arr) {
+    return {
+        static_cast<int>(std::lround(arr.at(0).get<double>() * 255.0)),
+        static_cast<int>(std::lround(arr.at(1).get<double>() * 255.0)),
+        static_cast<int>(std::lround(arr.at(2).get<double>() * 255.0)),
+        static_cast<int>(std::lround(arr.at(3).get<double>() * 255.0)),
+    };
+}
+
+bool LoadExpectedJson(const std::filesystem::path& path, json& out_doc, TestContext& ctx) {
+    std::ifstream in(path);
     if (!in.is_open()) {
+        ctx.Fail("could not open expected JSON: " + PathToUtf8String(path));
         return false;
     }
-    std::ostringstream buf;
-    buf << in.rdbuf();
-    const std::string text = buf.str();
+    try {
+        in >> out_doc;
+        return true;
+    } catch (const std::exception& ex) {
+        ctx.Fail(std::string("failed to parse expected JSON: ") + ex.what());
+        return false;
+    }
+}
 
-    const std::size_t counts_pos = text.find("\"counts\"");
-    if (counts_pos == std::string::npos) {
-        return false;
+void VerifyHierarchyNode(
+    const ImportPlan& plan,
+    const PlannedNode& actual,
+    const json& expected_node,
+    const std::unordered_map<std::string, const json*>& expected_meshes_by_id,
+    bool is_root,
+    const std::string& path_label,
+    TestContext& ctx) {
+    ctx.CheckEq(actual.source_name, expected_node.at("name").get<std::string>(), path_label + ".source_name");
+    if (is_root) {
+        ctx.CheckEq(actual.actor_label, plan.model_name, path_label + ".actor_label (root)");
+    } else {
+        ctx.CheckEq(actual.actor_label, expected_node.at("name").get<std::string>(), path_label + ".actor_label");
     }
-    const std::size_t meshes_pos = text.find("\"meshes\"", counts_pos);
-    if (meshes_pos == std::string::npos) {
-        return false;
-    }
-    const std::size_t colon_pos = text.find(':', meshes_pos + 8);
-    if (colon_pos == std::string::npos) {
-        return false;
+    ctx.CheckEq(
+        actual.definition_name,
+        expected_node.at("definition").get<std::string>(),
+        path_label + ".definition_name");
+    ctx.CheckEq(actual.tag, expected_node.at("tag").get<std::string>(), path_label + ".tag");
+
+    const bool expected_hidden = expected_node.contains("hidden") && expected_node.at("hidden").get<bool>();
+    ctx.CheckEq(actual.hidden, expected_hidden, path_label + ".hidden");
+
+    const bool expected_has_mesh = expected_node.contains("mesh") && !expected_node.at("mesh").is_null();
+    ctx.CheckEq(actual.mesh_index.has_value(), expected_has_mesh, path_label + ".has_mesh");
+    if (actual.mesh_index.has_value() && expected_has_mesh) {
+        ctx.Check(*actual.mesh_index < plan.meshes.size(), path_label + ".mesh_index in range");
+        if (*actual.mesh_index < plan.meshes.size()) {
+            const PlannedMesh& ref_mesh = plan.meshes[*actual.mesh_index];
+            const std::string exp_mesh_id = expected_node.at("mesh").get<std::string>();
+            const auto it = expected_meshes_by_id.find(exp_mesh_id);
+            ctx.Check(it != expected_meshes_by_id.end(), path_label + " expected mesh id exists");
+            if (it != expected_meshes_by_id.end()) {
+                const json& exp_mesh = *it->second;
+                ctx.CheckEq(
+                    ref_mesh.definition_name,
+                    exp_mesh.at("definition").get<std::string>(),
+                    path_label + ".mesh.definition");
+                ctx.CheckEq(
+                    ref_mesh.triangle_count,
+                    exp_mesh.at("triangles").get<std::size_t>(),
+                    path_label + ".mesh.triangles");
+            }
+        }
     }
 
-    std::size_t pos = colon_pos + 1;
-    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) {
-        ++pos;
+    const json empty_children = json::array();
+    const json& exp_children = expected_node.contains("children") ? expected_node.at("children") : empty_children;
+    ctx.CheckEq(actual.children.size(), exp_children.size(), path_label + ".children.size");
+
+    const std::size_t common = std::min(actual.children.size(), exp_children.size());
+    for (std::size_t i = 0; i < common; ++i) {
+        VerifyHierarchyNode(
+            plan,
+            actual.children[i],
+            exp_children.at(i),
+            expected_meshes_by_id,
+            false,
+            path_label + "/[" + std::to_string(i) + ":" + actual.children[i].source_name + "]",
+            ctx);
     }
-    if (pos >= text.size() || !std::isdigit(static_cast<unsigned char>(text[pos]))) {
-        return false;
+}
+
+void VerifyPlanAgainstExpectedJson(
+    const std::string& model_stem,
+    const ImportPlan& plan,
+    const json& expected,
+    TestContext& ctx) {
+    const std::string prefix = "[" + model_stem + "] ";
+    ctx.CheckEq(plan.model_name, model_stem, prefix + "model_name");
+
+    // 1. Counts
+    const json& counts = expected.at("counts");
+    ctx.CheckEq(plan.meshes.size(), counts.at("meshes").get<std::size_t>(), prefix + "counts.meshes");
+    ctx.CheckEq(plan.total_sections, counts.at("mesh_sections").get<std::size_t>(), prefix + "counts.mesh_sections");
+    ctx.CheckEq(plan.total_triangles, counts.at("triangles").get<std::size_t>(), prefix + "counts.triangles");
+    ctx.CheckEq(
+        plan.total_back_triangles,
+        counts.at("back_triangles").get<std::size_t>(),
+        prefix + "counts.back_triangles");
+    ctx.CheckEq(plan.total_vertices, counts.at("vertices").get<std::size_t>(), prefix + "counts.vertices");
+    ctx.CheckEq(plan.materials.size(), counts.at("materials").get<std::size_t>(), prefix + "counts.materials");
+    ctx.CheckEq(plan.textures.size(), counts.at("textures").get<std::size_t>(), prefix + "counts.textures");
+    ctx.CheckEq(plan.total_nodes, counts.at("nodes").get<std::size_t>(), prefix + "counts.nodes");
+    ctx.CheckEq(
+        plan.nodes_with_mesh,
+        counts.at("nodes_with_mesh").get<std::size_t>(),
+        prefix + "counts.nodes_with_mesh");
+    ctx.CheckEq(plan.hidden_nodes, counts.at("hidden_nodes").get<std::size_t>(), prefix + "counts.hidden_nodes");
+    ctx.CheckEq(plan.max_depth, counts.at("max_depth").get<std::size_t>(), prefix + "counts.max_depth");
+    ctx.CheckEq(plan.tags.size(), counts.at("tags").get<std::size_t>(), prefix + "counts.tags");
+    ctx.CheckEq(plan.scene_count, counts.at("scenes").get<std::size_t>(), prefix + "counts.scenes");
+
+    // 2. Bounds (both scene bounds and placed world vertex bounds through node matrices)
+    if (!expected.at("bounds").is_null()) {
+        const json& ue_bounds = expected.at("bounds").at("unreal_cm");
+        const json& exp_min = ue_bounds.at("min");
+        const json& exp_max = ue_bounds.at("max");
+
+        ctx.Check(plan.has_bounds, prefix + "has_bounds");
+        ctx.CheckNear(plan.bounds_min_cm.x, exp_min.at(0).get<double>(), 0.1, prefix + "bounds.min.x");
+        ctx.CheckNear(plan.bounds_min_cm.y, exp_min.at(1).get<double>(), 0.1, prefix + "bounds.min.y");
+        ctx.CheckNear(plan.bounds_min_cm.z, exp_min.at(2).get<double>(), 0.1, prefix + "bounds.min.z");
+        ctx.CheckNear(plan.bounds_max_cm.x, exp_max.at(0).get<double>(), 0.1, prefix + "bounds.max.x");
+        ctx.CheckNear(plan.bounds_max_cm.y, exp_max.at(1).get<double>(), 0.1, prefix + "bounds.max.y");
+        ctx.CheckNear(plan.bounds_max_cm.z, exp_max.at(2).get<double>(), 0.1, prefix + "bounds.max.z");
+
+        Vec3d world_min{};
+        Vec3d world_max{};
+        ctx.Check(ComputePlacedWorldBoundsCm(plan, world_min, world_max), prefix + "ComputePlacedWorldBoundsCm");
+        ctx.CheckNear(world_min.x, exp_min.at(0).get<double>(), 0.1, prefix + "placed_world_bounds.min.x");
+        ctx.CheckNear(world_min.y, exp_min.at(1).get<double>(), 0.1, prefix + "placed_world_bounds.min.y");
+        ctx.CheckNear(world_min.z, exp_min.at(2).get<double>(), 0.1, prefix + "placed_world_bounds.min.z");
+        ctx.CheckNear(world_max.x, exp_max.at(0).get<double>(), 0.1, prefix + "placed_world_bounds.max.x");
+        ctx.CheckNear(world_max.y, exp_max.at(1).get<double>(), 0.1, prefix + "placed_world_bounds.max.y");
+        ctx.CheckNear(world_max.z, exp_max.at(2).get<double>(), 0.1, prefix + "placed_world_bounds.max.z");
     }
 
-    out_meshes = static_cast<std::size_t>(std::strtoull(text.c_str() + pos, nullptr, 10));
-    return true;
+    // 3. Tags (name, hidden flag, and node count)
+    const json& exp_tags = expected.at("tags");
+    ctx.CheckEq(plan.tags.size(), exp_tags.size(), prefix + "tags.size");
+    for (std::size_t i = 0; i < std::min(plan.tags.size(), exp_tags.size()); ++i) {
+        const PlannedTag& pt = plan.tags[i];
+        const json& et = exp_tags.at(i);
+        ctx.CheckEq(pt.name, et.at("name").get<std::string>(), prefix + "tag[" + std::to_string(i) + "].name");
+        ctx.CheckEq(pt.hidden, et.at("hidden").get<bool>(), prefix + "tag[" + pt.name + "].hidden");
+        ctx.CheckEq(pt.node_count, et.at("nodes").get<std::size_t>(), prefix + "tag[" + pt.name + "].nodes");
+    }
+
+    // 4. Case-insensitively unique asset names across meshes, materials, and textures
+    {
+        std::set<std::string> seen_meshes_ci;
+        for (const PlannedMesh& m : plan.meshes) {
+            ctx.Check(!m.asset_name.empty(), prefix + "mesh asset_name non-empty");
+            ctx.Check(
+                seen_meshes_ci.insert(AsciiLower(m.asset_name)).second,
+                prefix + "case-insensitively unique mesh asset_name " + m.asset_name);
+        }
+        std::set<std::string> seen_mats_ci;
+        for (std::size_t i = 0; i < plan.materials.size(); ++i) {
+            const PlannedMaterial& m = plan.materials[i];
+            ctx.Check(!m.asset_name.empty(), prefix + "material asset_name non-empty");
+            ctx.Check(
+                seen_mats_ci.insert(AsciiLower(m.asset_name)).second,
+                prefix + "case-insensitively unique material asset_name " + m.asset_name);
+            if (i > 0) {
+                ctx.Check(
+                    AsciiCaseInsensitiveLess(plan.materials[i - 1].asset_name, m.asset_name),
+                    prefix + "materials ordered A-Z by asset_name");
+            }
+        }
+        std::set<std::string> seen_textures_ci;
+        for (const PlannedTexture& t : plan.textures) {
+            ctx.Check(!t.asset_name.empty(), prefix + "texture asset_name non-empty");
+            ctx.Check(
+                seen_textures_ci.insert(AsciiLower(t.asset_name)).second,
+                prefix + "case-insensitively unique texture asset_name " + t.asset_name);
+        }
+    }
+
+    // 5. Every entry of materials (matched order-independently by (name, rounded RGBA, double_sided))
+    const json& exp_materials = expected.at("materials");
+    std::vector<bool> matched_exp_mat(exp_materials.size(), false);
+    constexpr double kColorTol = 1.0 / 255.0 + 1e-4;
+
+    for (const PlannedMaterial& mat : plan.materials) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            ctx.CheckNear(
+                mat.base_color_linear[c],
+                SrgbToLinearChannel(mat.base_color_srgb[c]),
+                1e-6,
+                prefix + "linear colour conversion on " + mat.asset_name);
+        }
+        ctx.CheckNear(
+            mat.base_color_linear[3],
+            mat.base_color_srgb[3],
+            1e-6,
+            prefix + "alpha unconverted on " + mat.asset_name);
+
+        const auto actual_u8 = RoundRgba255(mat.base_color_srgb);
+        std::size_t found = exp_materials.size();
+        for (std::size_t j = 0; j < exp_materials.size(); ++j) {
+            if (matched_exp_mat[j]) {
+                continue;
+            }
+            const json& em = exp_materials.at(j);
+            if (em.at("name").get<std::string>() == mat.source_name &&
+                em.at("double_sided").get<bool>() == mat.double_sided &&
+                RoundJsonRgba255(em.at("base_color")) == actual_u8) {
+                found = j;
+                break;
+            }
+        }
+
+        ctx.Check(found < exp_materials.size(), prefix + "matched expected material for " + mat.asset_name);
+        if (found < exp_materials.size()) {
+            matched_exp_mat[found] = true;
+            const json& em = exp_materials.at(found);
+            const json& bc = em.at("base_color");
+            for (std::size_t c = 0; c < 4; ++c) {
+                ctx.CheckNear(
+                    mat.base_color_srgb[c],
+                    bc.at(c).get<double>(),
+                    kColorTol,
+                    prefix + mat.asset_name + ".base_color[" + std::to_string(c) + "]");
+            }
+            ctx.CheckEq(
+                std::string(MaterialAlphaModeToGltfString(mat.alpha_mode)),
+                em.at("alpha_mode").get<std::string>(),
+                prefix + mat.asset_name + ".alpha_mode");
+
+            const bool exp_has_tex = !em.at("texture").is_null();
+            ctx.CheckEq(mat.texture_index.has_value(), exp_has_tex, prefix + mat.asset_name + ".has_texture");
+            if (mat.texture_index.has_value() && exp_has_tex) {
+                const std::size_t exp_tex_idx = em.at("texture").get<std::size_t>();
+                ctx.Check(*mat.texture_index < plan.textures.size(), prefix + mat.asset_name + ".texture_index valid");
+                if (*mat.texture_index < plan.textures.size() && exp_tex_idx < expected.at("textures").size()) {
+                    const PlannedTexture& pt = plan.textures[*mat.texture_index];
+                    const json& et = expected.at("textures").at(exp_tex_idx);
+                    ctx.CheckEq(pt.filename, et.at("filename").get<std::string>(), prefix + pt.asset_name + ".filename");
+                    ctx.CheckEq(pt.mime_type, et.at("mime_type").get<std::string>(), prefix + pt.asset_name + ".mime");
+                    ctx.CheckEq(pt.bytes.size(), et.at("bytes").get<std::size_t>(), prefix + pt.asset_name + ".bytes");
+                }
+            }
+        }
+    }
+
+    // 6. Every entry of meshes (matched order-independently against expected["meshes"])
+    const json& exp_meshes = expected.at("meshes");
+    std::unordered_map<std::string, const json*> exp_meshes_by_id;
+    for (const json& em : exp_meshes) {
+        exp_meshes_by_id[em.at("id").get<std::string>()] = &em;
+    }
+
+    std::vector<bool> matched_exp_mesh(exp_meshes.size(), false);
+    for (const PlannedMesh& mesh : plan.meshes) {
+        for (std::size_t s = 1; s < mesh.sections.size(); ++s) {
+            ctx.Check(
+                !AsciiCaseInsensitiveLess(mesh.sections[s].slot_name, mesh.sections[s - 1].slot_name),
+                prefix + mesh.asset_name + " sections ordered A-Z by slot_name");
+        }
+
+        std::vector<std::string> sec_source_mats;
+        sec_source_mats.reserve(mesh.sections.size());
+        for (const PlannedSection& sec : mesh.sections) {
+            sec_source_mats.push_back(sec.material_source_name);
+        }
+        std::sort(sec_source_mats.begin(), sec_source_mats.end());
+
+        std::size_t found = exp_meshes.size();
+        for (std::size_t j = 0; j < exp_meshes.size(); ++j) {
+            if (matched_exp_mesh[j]) {
+                continue;
+            }
+            const json& em = exp_meshes.at(j);
+            const std::vector<std::string> exp_mats = em.at("materials").get<std::vector<std::string>>();
+            if (em.at("definition").get<std::string>() == mesh.definition_name &&
+                em.at("placed").get<std::size_t>() == mesh.placed_count &&
+                em.at("sections").get<std::size_t>() == mesh.sections.size() &&
+                em.at("triangles").get<std::size_t>() == mesh.triangle_count &&
+                em.at("back_triangles").get<std::size_t>() == mesh.back_triangle_count &&
+                exp_mats == sec_source_mats) {
+                found = j;
+                break;
+            }
+        }
+
+        ctx.Check(found < exp_meshes.size(), prefix + "matched expected mesh for " + mesh.asset_name);
+        if (found < exp_meshes.size()) {
+            matched_exp_mesh[found] = true;
+            if (mesh.is_root_loose_geometry) {
+                ctx.Check(
+                    mesh.asset_name.rfind(SanitizeUnrealAssetName(plan.model_name), 0) == 0,
+                    prefix + "root loose geometry named after file: " + mesh.asset_name);
+            }
+        }
+    }
+
+    // 7. Hierarchy
+    VerifyHierarchyNode(
+        plan,
+        plan.root_node,
+        expected.at("hierarchy"),
+        exp_meshes_by_id,
+        true,
+        prefix + "hierarchy/ROOT",
+        ctx);
+}
+
+void CollectNodeUids(const PlannedNode& node, std::vector<std::string>& out) {
+    out.push_back(node.uid);
+    for (const PlannedNode& child : node.children) {
+        CollectNodeUids(child, out);
+    }
+}
+
+void TestGardenStudioPlan(const std::filesystem::path& repo_root, TestContext& ctx) {
+    const std::filesystem::path skp_path = repo_root / "tests" / "models" / "garden_studio.skp";
+    const std::filesystem::path json_path = repo_root / "tests" / "expected" / "garden_studio.json";
+
+    json expected;
+    if (!LoadExpectedJson(json_path, expected, ctx)) {
+        return;
+    }
+
+    const std::string skp_utf8 = PathToUtf8String(skp_path);
+    const LoadedImportPlan loaded1 = LoadedImportPlan::FromFile(skp_utf8);
+    ctx.Check(loaded1.ok() && loaded1.plan() != nullptr, std::string("garden_studio FromFile: ") + loaded1.error());
+    if (!loaded1.ok() || loaded1.plan() == nullptr) {
+        return;
+    }
+
+    VerifyPlanAgainstExpectedJson("garden_studio", *loaded1.plan(), expected, ctx);
+
+    // Determinism across repeated runs (SPEC sections 8 and 10).
+    const LoadedImportPlan loaded2 = LoadedImportPlan::FromFile(skp_utf8);
+    ctx.Check(loaded2.ok() && loaded2.plan() != nullptr, "garden_studio second load succeeded");
+    if (loaded2.ok() && loaded2.plan() != nullptr) {
+        const ImportPlan& p1 = *loaded1.plan();
+        const ImportPlan& p2 = *loaded2.plan();
+        ctx.CheckEq(p1.meshes.size(), p2.meshes.size(), "deterministic mesh count");
+        for (std::size_t i = 0; i < std::min(p1.meshes.size(), p2.meshes.size()); ++i) {
+            ctx.CheckEq(p1.meshes[i].asset_name, p2.meshes[i].asset_name, "deterministic mesh name");
+        }
+        ctx.CheckEq(p1.materials.size(), p2.materials.size(), "deterministic material count");
+        for (std::size_t i = 0; i < std::min(p1.materials.size(), p2.materials.size()); ++i) {
+            ctx.CheckEq(p1.materials[i].asset_name, p2.materials[i].asset_name, "deterministic material name");
+        }
+        std::vector<std::string> uids1;
+        std::vector<std::string> uids2;
+        CollectNodeUids(p1.root_node, uids1);
+        CollectNodeUids(p2.root_node, uids2);
+        ctx.Check(uids1 == uids2, "deterministic scene node UIDs");
+        std::set<std::string> unique_uids(uids1.begin(), uids1.end());
+        ctx.CheckEq(unique_uids.size(), uids1.size(), "all scene node UIDs are unique");
+    }
+
+    // Keep #11's SceneSummary verified as well.
+    const SceneSummary summary = SceneSummary::FromFile(skp_utf8);
+    ctx.Check(summary.ok(), "SceneSummary::FromFile succeeded");
+    ctx.CheckEq(summary.mesh_count(), expected.at("counts").at("meshes").get<std::size_t>(), "SceneSummary mesh_count");
+}
+
+void TestGardenStudioTriangleWinding(const std::filesystem::path& repo_root, TestContext& ctx) {
+    const std::filesystem::path skp_path = repo_root / "tests" / "models" / "garden_studio.skp";
+    const std::filesystem::path json_path = repo_root / "tests" / "expected" / "garden_studio.json";
+
+    json expected;
+    if (!LoadExpectedJson(json_path, expected, ctx)) {
+        return;
+    }
+
+    const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+    ctx.Check(loaded.ok() && loaded.plan() != nullptr, "garden_studio loaded for triangle winding check");
+    if (!loaded.ok() || loaded.plan() == nullptr) {
+        return;
+    }
+
+    const std::size_t expected_triangles = expected.at("counts").at("triangles").get<std::size_t>();
+    std::size_t inspected = 0;
+    std::size_t aligned = 0;
+
+    for (const PlannedMesh& mesh : loaded.plan()->meshes) {
+        for (const PlannedSection& sec : mesh.sections) {
+            const std::size_t tri_count = sec.indices.size() / 3;
+            for (std::size_t t = 0; t < tri_count; ++t) {
+                const std::uint32_t i0 = sec.indices[t * 3 + 0];
+                const std::uint32_t i1 = sec.indices[t * 3 + 1];
+                const std::uint32_t i2 = sec.indices[t * 3 + 2];
+                ctx.Check(
+                    i0 < sec.positions_cm.size() &&
+                    i1 < sec.positions_cm.size() &&
+                    i2 < sec.positions_cm.size(),
+                    mesh.asset_name + " triangle indices in range");
+
+                const Vec3f geo = ComputeUnrealTriangleNormal(
+                    sec.positions_cm[i0],
+                    sec.positions_cm[i1],
+                    sec.positions_cm[i2]);
+
+                const float sx = sec.normals[i0].x + sec.normals[i1].x + sec.normals[i2].x;
+                const float sy = sec.normals[i0].y + sec.normals[i1].y + sec.normals[i2].y;
+                const float sz = sec.normals[i0].z + sec.normals[i1].z + sec.normals[i2].z;
+                const float slen = std::sqrt(sx * sx + sy * sy + sz * sz);
+                ctx.Check(slen > 1e-6f, mesh.asset_name + " library vertex normal average non-zero");
+
+                const float dot = (geo.x * sx + geo.y * sy + geo.z * sz) / slen;
+                ++inspected;
+                if (dot > 0.5f) {
+                    ++aligned;
+                }
+            }
+        }
+    }
+
+    ctx.CheckEq(inspected, expected_triangles, "total triangles inspected for winding");
+    ctx.CheckEq(aligned, expected_triangles, "every triangle normal agrees with the library's normals");
+}
+
+void TestMaterialNamingD20(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // SPEC section 8 (D-20) check 1: unpainted.skp
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "unpainted.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "unpainted.json";
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            return;
+        }
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "unpainted.skp loaded");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            VerifyPlanAgainstExpectedJson("unpainted", plan, expected, ctx);
+
+            std::map<std::string, const PlannedMaterial*> by_asset;
+            for (const PlannedMaterial& m : plan.materials) {
+                by_asset[m.asset_name] = &m;
+            }
+
+            const std::vector<std::string> expected_names = {
+                "Default", "Default_2", "Orange", "Pink", "Pink_2", "Slate", "Teal"
+            };
+            ctx.CheckEq(plan.materials.size(), expected_names.size(), "unpainted.skp material count");
+            for (std::size_t i = 0; i < std::min(plan.materials.size(), expected_names.size()); ++i) {
+                ctx.CheckEq(plan.materials[i].asset_name, expected_names[i], "unpainted.skp material order");
+            }
+
+            if (by_asset.count("Default") && by_asset.count("Default_2")) {
+                const auto def1_rgb = RoundRgba255(by_asset["Default"]->base_color_srgb);
+                const auto def2_rgb = RoundRgba255(by_asset["Default_2"]->base_color_srgb);
+                ctx.Check(
+                    def1_rgb == std::array<int, 4>{110, 130, 180, 255},
+                    "unpainted.skp Default is (110, 130, 180)");
+                ctx.Check(
+                    def2_rgb == std::array<int, 4>{235, 215, 170, 255},
+                    "unpainted.skp Default_2 is (235, 215, 170)");
+            }
+
+            if (by_asset.count("Pink") && by_asset.count("Pink_2")) {
+                ctx.Check(!by_asset["Pink"]->double_sided, "unpainted.skp Pink is one-sided");
+                ctx.Check(by_asset["Pink_2"]->double_sided, "unpainted.skp Pink_2 is Two Sided");
+            }
+        }
+    }
+
+    // SPEC section 8 (D-20) check 2: two_sided.skp
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "two_sided.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "two_sided.json";
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            return;
+        }
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "two_sided.skp loaded");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            VerifyPlanAgainstExpectedJson("two_sided", plan, expected, ctx);
+
+            std::map<std::string, const PlannedMaterial*> by_asset;
+            for (const PlannedMaterial& m : plan.materials) {
+                by_asset[m.asset_name] = &m;
+            }
+            ctx.Check(by_asset.count("Default") == 1, "two_sided.skp has Default");
+            ctx.Check(by_asset.count("Default_2") == 1, "two_sided.skp has Default_2");
+            if (by_asset.count("Default") && by_asset.count("Default_2")) {
+                const auto def1_rgb = RoundRgba255(by_asset["Default"]->base_color_srgb);
+                const auto def2_rgb = RoundRgba255(by_asset["Default_2"]->base_color_srgb);
+                ctx.Check(
+                    def1_rgb == std::array<int, 4>{164, 178, 187, 255},
+                    "two_sided.skp Default is (164, 178, 187)");
+                ctx.Check(
+                    def2_rgb == std::array<int, 4>{255, 255, 255, 255},
+                    "two_sided.skp Default_2 is (255, 255, 255)");
+            }
+        }
+    }
+}
+
+void TestNestedAndMirroredPlans(const std::filesystem::path& repo_root, TestContext& ctx) {
+    for (const std::string stem : {"nested_levels", "mirrored_scaled", "hidden_tags"}) {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / (stem + ".json");
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            continue;
+        }
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, stem + ".skp loaded");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            VerifyPlanAgainstExpectedJson(stem, *loaded.plan(), expected, ctx);
+        }
+    }
+}
+
+void TestNamesAndDamagedFiles(const std::filesystem::path& repo_root, TestContext& ctx) {
+    ctx.CheckEq(SanitizeUnrealAssetName("Garden studio"), std::string("Garden_studio"), "space to underscore");
+    ctx.CheckEq(SanitizeUnrealAssetName("Group1#1"), std::string("Group1_1"), "hash to underscore");
+    ctx.CheckEq(SanitizeUnrealAssetName("A/B:C.D"), std::string("A_B_C_D"), "path/punctuation to underscore");
+    ctx.CheckEq(SanitizeUnrealAssetName("", "Default"), std::string("Default"), "empty uses fallback");
+    ctx.CheckEq(SanitizeUnrealAssetName("none"), std::string("none_"), "reserved FName None avoided");
+
+    // Case-insensitive mesh/texture numbering in library order (SPEC section 8):
+    {
+        const std::vector<std::string> assigned =
+            AssignUniqueAssetNamesInOrder({"Glass", "glass", "GLASS"});
+        const std::vector<std::string> expected = {"Glass", "glass_2", "GLASS_3"};
+        ctx.Check(assigned == expected, "AssignUniqueAssetNamesInOrder({'Glass', 'glass', 'GLASS'})");
+
+        const std::vector<std::string> skipped =
+            AssignUniqueAssetNamesInOrder({"Glass", "GLASS_2", "glass"});
+        const std::vector<std::string> expected_skipped = {"Glass", "GLASS_2", "glass_3"};
+        ctx.Check(skipped == expected_skipped, "AssignUniqueAssetNamesInOrder skips case-insensitive clash");
+    }
+
+    // Case-insensitive material grouping with D-20 fixed ordering and mesh definitions:
+    {
+        openskp::InstancedScene scene;
+
+        // Three materials differing only in ASCII case, plus a real "glass_2" and
+        // a named "DEFAULT" alongside an unnamed "" material.
+        openskp::GltfMaterial m_glass_title;
+        m_glass_title.name = "Glass";
+        openskp::GltfMaterial m_glass_lower;
+        m_glass_lower.name = "glass";
+        openskp::GltfMaterial m_glass_upper;
+        m_glass_upper.name = "GLASS";
+        openskp::GltfMaterial m_glass_2;
+        m_glass_2.name = "glass_2";
+        openskp::GltfMaterial m_default_upper;
+        m_default_upper.name = "DEFAULT";
+        openskp::GltfMaterial m_unnamed;
+        m_unnamed.name = "";
+
+        // Put them in an arbitrary order to confirm D-20 order is independent of library order.
+        scene.gltf_materials = {
+            m_glass_lower,
+            m_glass_2,
+            m_unnamed,
+            m_glass_title,
+            m_default_upper,
+            m_glass_upper,
+        };
+
+        // Three textures differing only in case, in library order: Wood.png, wood.png, WOOD.png.
+        for (const char* tex_name : {"Wood.png", "wood.png", "WOOD.png"}) {
+            openskp::SceneTexture tex;
+            tex.filename = tex_name;
+            tex.mime_type = "image/png";
+            tex.data = {0x89, 0x50, 0x4E, 0x47};
+            scene.textures.push_back(std::move(tex));
+        }
+
+        // Three mesh definitions differing only in case, in library order: Chair, chair, CHAIR.
+        for (int i = 0; i < 3; ++i) {
+            openskp::InstancedMeshResource res;
+            res.id = "mesh_" + std::to_string(i);
+            res.definition_id = static_cast<openskp::EntityId>(i + 1);
+            res.definition_name = (i == 0) ? "Chair" : (i == 1 ? "chair" : "CHAIR");
+            openskp::LocalPrimitive prim;
+            prim.positions = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+            prim.normals = {0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+            prim.uvs = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+            prim.indices = {0, 2, 1};
+            prim.material_index = 0;
+            res.primitives.push_back(std::move(prim));
+            scene.mesh_resources.push_back(std::move(res));
+        }
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromScene(scene, "case_test");
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "case_test FromScene succeeded");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            ctx.CheckEq(plan.meshes.size(), std::size_t{3}, "case_test mesh count");
+            ctx.CheckEq(plan.meshes[0].asset_name, std::string("Chair"), "case_test mesh 0");
+            ctx.CheckEq(plan.meshes[1].asset_name, std::string("chair_2"), "case_test mesh 1");
+            ctx.CheckEq(plan.meshes[2].asset_name, std::string("CHAIR_3"), "case_test mesh 2");
+
+            ctx.CheckEq(plan.textures.size(), std::size_t{3}, "case_test texture count");
+            ctx.CheckEq(plan.textures[0].asset_name, std::string("Wood"), "case_test texture 0");
+            ctx.CheckEq(plan.textures[1].asset_name, std::string("wood_2"), "case_test texture 1");
+            ctx.CheckEq(plan.textures[2].asset_name, std::string("WOOD_3"), "case_test texture 2");
+
+            // D-20 rule 1: named "DEFAULT" before unnamed "" -> "DEFAULT", "Default_2".
+            // D-20 rule 2: character code order "GLASS" (71,76) < "Glass" (71,108) < "glass" (103,108),
+            // and existing "glass_2" pushes "Glass" to "Glass_3" and "glass" to "glass_4".
+            const std::vector<std::string> expected_mat_assets = {
+                "DEFAULT", "Default_2", "GLASS", "glass_2", "Glass_3", "glass_4"
+            };
+            ctx.CheckEq(plan.materials.size(), expected_mat_assets.size(), "case_test material count");
+            for (std::size_t i = 0; i < std::min(plan.materials.size(), expected_mat_assets.size()); ++i) {
+                ctx.CheckEq(plan.materials[i].asset_name, expected_mat_assets[i], "case_test material name");
+            }
+        }
+    }
+
+    // Out-of-range primitive.material_index must fail cleanly rather than silently pointing at material 0:
+    {
+        openskp::InstancedScene bad_scene;
+        openskp::GltfMaterial mat;
+        mat.name = "OnlyMat";
+        bad_scene.gltf_materials.push_back(mat);
+
+        openskp::InstancedMeshResource res;
+        res.id = "mesh_bad";
+        res.definition_id = openskp::EntityId{1};
+        res.definition_name = "Box";
+        openskp::LocalPrimitive prim;
+        prim.positions = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+        prim.normals = {0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+        prim.uvs = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+        prim.indices = {0, 2, 1};
+        prim.material_index = 5; // out of range (only 1 material)
+        res.primitives.push_back(std::move(prim));
+        bad_scene.mesh_resources.push_back(std::move(res));
+
+        const LoadedImportPlan bad_loaded = LoadedImportPlan::FromScene(bad_scene, "bad_mat_idx");
+        ctx.Check(!bad_loaded.ok(), "out-of-range material_index fails plan creation");
+        ctx.Check(bad_loaded.plan() == nullptr, "out-of-range material_index returns nullptr plan");
+        ctx.Check(
+            std::string_view(bad_loaded.error()).find("material_index") != std::string_view::npos,
+            "out-of-range material_index reports descriptive error");
+    }
+
+    const std::vector<std::filesystem::path> bad_files = {
+        repo_root / "tests" / "damaged" / "empty.skp",
+        repo_root / "tests" / "damaged" / "not_a_model.skp",
+        repo_root / "tests" / "damaged" / "cut_in_half.skp",
+        repo_root / "tests" / "damaged" / "does_not_exist.skp",
+    };
+
+    for (const std::filesystem::path& bad : bad_files) {
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(bad));
+        const std::string label = PathToUtf8String(bad.filename());
+        ctx.Check(!loaded.ok(), label + " returns ok() == false");
+        ctx.Check(loaded.plan() == nullptr, label + " returns plan() == nullptr");
+        ctx.Check(
+            loaded.error() != nullptr && std::string_view(loaded.error()).size() > 0,
+            label + " returns a non-empty error message");
+    }
 }
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const std::filesystem::path repo_root(OPENSKP_REPO_ROOT);
-    const std::filesystem::path model_path = repo_root / "tests" / "models" / "garden_studio.skp";
-    const std::filesystem::path expected_path = repo_root / "tests" / "expected" / "garden_studio.json";
+    const std::string filter = (argc >= 2) ? std::string(argv[1]) : std::string("all");
 
-    std::size_t expected_meshes = 0;
-    if (!ReadExpectedMeshCount(expected_path, expected_meshes)) {
-        std::cerr << "FAIL  could not read counts.meshes from " << expected_path << "\n";
+    TestContext ctx;
+    bool ran_any = false;
+
+    if (filter == "all" || filter == "garden_studio_plan") {
+        ran_any = true;
+        TestGardenStudioPlan(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "garden_studio_triangle_winding") {
+        ran_any = true;
+        TestGardenStudioTriangleWinding(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "material_naming_d20") {
+        ran_any = true;
+        TestMaterialNamingD20(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "nested_and_mirrored_plans") {
+        ran_any = true;
+        TestNestedAndMirroredPlans(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "names_and_damaged_files") {
+        ran_any = true;
+        TestNamesAndDamagedFiles(repo_root, ctx);
+    }
+
+    if (!ran_any) {
+        std::cerr << "Unknown test suite: " << filter << "\n";
+        return 2;
+    }
+
+    if (ctx.failures > 0) {
+        std::cerr << "FAILED (" << ctx.failures << " failure(s)) in " << filter << "\n";
         return 1;
     }
 
-    const std::string model_utf8 = PathToUtf8String(model_path);
-    const openskp_unreal::SceneSummary summary = openskp_unreal::SceneSummary::FromFile(model_utf8);
-    if (!summary.ok()) {
-        std::cerr << "FAIL  garden_studio.skp failed to open: " << summary.error() << "\n";
-        return 1;
-    }
-
-    if (summary.mesh_count() != expected_meshes) {
-        std::cerr << "FAIL  garden_studio.skp meshes=" << summary.mesh_count()
-                  << ", expected " << expected_meshes << "\n";
-        return 1;
-    }
-
-    std::cout << "ok    garden_studio.skp opened with " << summary.mesh_count() << " meshes\n";
+    std::cout << "ok    " << filter << "\n";
     return 0;
 }
