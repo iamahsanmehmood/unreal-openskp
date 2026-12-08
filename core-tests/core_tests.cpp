@@ -605,6 +605,13 @@ void TestNamesAndDamagedFiles(const std::filesystem::path& repo_root, TestContex
     ctx.CheckEq(SanitizeUnrealAssetName("A/B:C.D"), std::string("A_B_C_D"), "path/punctuation to underscore");
     ctx.CheckEq(SanitizeUnrealAssetName("", "Default"), std::string("Default"), "empty uses fallback");
     ctx.CheckEq(SanitizeUnrealAssetName("none"), std::string("none_"), "reserved FName None avoided");
+    {
+        const OwnedUtf8String owned = SanitizeUnrealAssetNameOwned("Garden studio 2025 / long model name");
+        ctx.CheckEq(
+            std::string(owned.view()),
+            std::string("Garden_studio_2025___long_model_name"),
+            "SanitizeUnrealAssetNameOwned long heap string");
+    }
 
     // Case-insensitive mesh/texture numbering in library order (SPEC section 8):
     {

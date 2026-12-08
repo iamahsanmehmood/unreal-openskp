@@ -562,6 +562,57 @@ std::string SanitizeUnrealAssetName(std::string_view raw_name, std::string_view 
     return out;
 }
 
+struct OwnedUtf8String::Impl {
+    std::string value;
+};
+
+OwnedUtf8String::OwnedUtf8String(OwnedUtf8String&& other) noexcept
+    : impl_(other.impl_) {
+    other.impl_ = nullptr;
+}
+
+OwnedUtf8String& OwnedUtf8String::operator=(OwnedUtf8String&& other) noexcept {
+    if (this != &other) {
+        delete impl_;
+        impl_ = other.impl_;
+        other.impl_ = nullptr;
+    }
+    return *this;
+}
+
+OwnedUtf8String::~OwnedUtf8String() noexcept {
+    delete impl_;
+}
+
+const char* OwnedUtf8String::c_str() const noexcept {
+    return impl_ != nullptr ? impl_->value.c_str() : "";
+}
+
+std::size_t OwnedUtf8String::size() const noexcept {
+    return impl_ != nullptr ? impl_->value.size() : 0;
+}
+
+std::string_view OwnedUtf8String::view() const noexcept {
+    return impl_ != nullptr ? std::string_view(impl_->value) : std::string_view();
+}
+
+OwnedUtf8String SanitizeUnrealAssetNameOwned(
+    std::string_view raw_name,
+    std::string_view fallback) noexcept {
+    OwnedUtf8String result;
+    result.impl_ = new (std::nothrow) OwnedUtf8String::Impl();
+    if (result.impl_ == nullptr) {
+        return result;
+    }
+    try {
+        result.impl_->value = SanitizeUnrealAssetName(raw_name, fallback);
+    } catch (...) {
+        delete result.impl_;
+        result.impl_ = nullptr;
+    }
+    return result;
+}
+
 std::vector<std::string> AssignUniqueAssetNamesInOrder(const std::vector<std::string>& base_names) {
     std::vector<std::string> assigned(base_names.size());
     std::vector<bool> is_first(base_names.size(), false);

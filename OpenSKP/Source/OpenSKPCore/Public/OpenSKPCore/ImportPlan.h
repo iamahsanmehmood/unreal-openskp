@@ -161,6 +161,37 @@ private:
 
 OPENSKPCORE_API float SrgbToLinearChannel(float srgb) noexcept;
 
+// Owns a UTF-8 string inside OpenSKPCore so DLL callers (Unreal modules using
+// FMemory/Mimalloc) never free OpenSKPCore CRT heap buffers inline (SPEC section 3, rule 2).
+class OPENSKPCORE_API OwnedUtf8String {
+public:
+    OwnedUtf8String() noexcept = default;
+    OwnedUtf8String(OwnedUtf8String&& other) noexcept;
+    OwnedUtf8String& operator=(OwnedUtf8String&& other) noexcept;
+    ~OwnedUtf8String() noexcept;
+
+    OwnedUtf8String(const OwnedUtf8String&) = delete;
+    OwnedUtf8String& operator=(const OwnedUtf8String&) = delete;
+
+    const char* c_str() const noexcept;
+    std::size_t size() const noexcept;
+    std::string_view view() const noexcept;
+
+private:
+    struct Impl;
+    Impl* impl_ = nullptr;
+    friend OPENSKPCORE_API OwnedUtf8String SanitizeUnrealAssetNameOwned(
+        std::string_view raw_name,
+        std::string_view fallback) noexcept;
+};
+
+// DLL-safe asset name sanitizer for Unreal modules (freed inside OpenSKPCore).
+OPENSKPCORE_API OwnedUtf8String SanitizeUnrealAssetNameOwned(
+    std::string_view raw_name,
+    std::string_view fallback = "Asset") noexcept;
+
+// Plain std::string helpers for static C++ callers (core-tests). Do not call
+// these across DLL boundaries from Unreal modules; use SanitizeUnrealAssetNameOwned.
 OPENSKPCORE_API std::string SanitizeUnrealAssetName(
     std::string_view raw_name,
     std::string_view fallback = "Asset");

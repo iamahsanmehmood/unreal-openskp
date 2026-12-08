@@ -9,13 +9,22 @@ public class OpenSKPImporter : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
+			"CoreUObject",
+			"Engine",
+			"InterchangeCore",
+			"InterchangeEngine",
+			"InterchangeImport",
+			"InterchangeNodes",
+			"InterchangePipelines",
+			"MeshDescription",
+			"StaticMeshDescription",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"CoreUObject",
-			"Engine",
 			"OpenSKPCore",
+			"InterchangeFactoryNodes",
+			"InterchangeMessages",
 		});
 	}
 }

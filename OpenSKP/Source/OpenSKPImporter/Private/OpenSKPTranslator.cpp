@@ -1,0 +1,327 @@
+#include "OpenSKPTranslator.h"
+
+#include <string_view>
+
+#include "Engine/StaticMesh.h"
+#include "InterchangeMeshNode.h"
+#include "InterchangeResult.h"
+#include "InterchangeResultsContainer.h"
+#include "InterchangeSourceData.h"
+#include "MeshDescription.h"
+#include "Misc/ScopeLock.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
+#include "OpenSKPCore/ImportPlan.h"
+#include "StaticMeshAttributes.h"
+#include "StaticMeshOperations.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogOpenSKPTranslator, Log, All);
+
+namespace
+{
+	FString Utf8ToFString(std::string_view Str)
+	{
+		const FUTF8ToTCHAR Conv(Str.data(), static_cast<int32>(Str.size()));
+		return FString(Conv.Length(), Conv.Get());
+	}
+
+	FVector3f NormalizeNegativeZero(const openskp_unreal::Vec3f& Pos)
+	{
+		// Canonicalize -0.0f to +0.0f so bitwise TMap hashing (GetTypeHash(FVector3f)) agrees with operator==.
+		return FVector3f(
+			Pos.x == 0.0f ? 0.0f : Pos.x,
+			Pos.y == 0.0f ? 0.0f : Pos.y,
+			Pos.z == 0.0f ? 0.0f : Pos.z);
+	}
+}
+
+EInterchangeTranslatorType UOpenSKPTranslator::GetTranslatorType() const
+{
+	// Scenes = Assets | Actors, allowing both Content Browser asset imports and Import Into Level (D-19).
+	return EInterchangeTranslatorType::Scenes;
+}
+
+EInterchangeTranslatorAssetType UOpenSKPTranslator::GetSupportedAssetTypes() const
+{
+	return EInterchangeTranslatorAssetType::Meshes;
+}
+
+TArray<FString> UOpenSKPTranslator::GetSupportedFormats() const
+{
+	return { TEXT("skp;SketchUp Model") };
+}
+
+void UOpenSKPTranslator::ReleaseSource()
+{
+	FScopeLock Lock(&PlanMutex);
+	CachedPlan.Reset();
+}
+
+void UOpenSKPTranslator::ImportFinish()
+{
+	ReleaseSource();
+}
+
+TSharedPtr<openskp_unreal::LoadedImportPlan, ESPMode::ThreadSafe> UOpenSKPTranslator::EnsurePlanLoaded() const
+{
+	FScopeLock Lock(&PlanMutex);
+	if (CachedPlan.IsValid())
+	{
+		return CachedPlan;
+	}
+
+	if (!SourceData)
+	{
+		return nullptr;
+	}
+
+	const FString FilePath = SourceData->GetFilename();
+	const FTCHARToUTF8 Utf8Path(*FilePath);
+
+	CachedPlan = MakeShared<openskp_unreal::LoadedImportPlan, ESPMode::ThreadSafe>(
+		openskp_unreal::LoadedImportPlan::FromFile(
+			std::string_view(Utf8Path.Get(), static_cast<std::size_t>(Utf8Path.Length()))));
+	return CachedPlan;
+}
+
+bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const
+{
+	const TSharedPtr<openskp_unreal::LoadedImportPlan, ESPMode::ThreadSafe> Loaded = EnsurePlanLoaded();
+	if (!Loaded.IsValid() || !Loaded->ok() || Loaded->plan() == nullptr)
+	{
+		const FString ErrorDetail = Loaded.IsValid()
+			? Utf8ToFString(Loaded->error())
+			: TEXT("Missing Interchange source data for SketchUp file.");
+
+		const FString FullMsg = FString::Printf(TEXT("Could not read SketchUp file: %s"), *ErrorDetail);
+		UE_LOG(LogOpenSKPTranslator, Error, TEXT("%s"), *FullMsg);
+
+		if (Results)
+		{
+			if (UInterchangeResultError_Generic* ErrorResult = Results->Add<UInterchangeResultError_Generic>())
+			{
+				if (SourceData)
+				{
+					ErrorResult->SourceAssetName = SourceData->GetFilename();
+				}
+				ErrorResult->Text = FText::FromString(FullMsg);
+			}
+		}
+		return false;
+	}
+
+	const openskp_unreal::ImportPlan& Plan = *Loaded->plan();
+
+	// Emit one translated Static Mesh node per distinct mesh_resource in the import plan.
+	// Node UIDs derive strictly from the deterministic section-8 asset name so reimport finds them (SPEC section 10).
+	for (std::size_t MeshIdx = 0; MeshIdx < Plan.meshes.size(); ++MeshIdx)
+	{
+		const openskp_unreal::PlannedMesh& MeshPlan = Plan.meshes[MeshIdx];
+		const FString MeshAssetName = Utf8ToFString(MeshPlan.asset_name);
+		const FString MeshUid = FString::Printf(TEXT("\\Mesh\\%s"), *MeshAssetName);
+
+		UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&BaseNodeContainer);
+		MeshNode->InitializeNode(MeshUid, MeshAssetName, EInterchangeNodeContainerType::TranslatedAsset);
+		BaseNodeContainer.AddNode(MeshNode);
+
+		MeshNode->SetPayLoadKey(
+			FString::FromInt(static_cast<int32>(MeshIdx)),
+			EInterchangeMeshPayLoadType::STATIC);
+		MeshNode->SetSkinnedMesh(false);
+		MeshNode->SetCustomHasVertexNormal(true);
+		MeshNode->SetCustomHasVertexTangent(false);
+		MeshNode->SetCustomHasVertexBinormal(false);
+		MeshNode->SetCustomHasSmoothGroup(false);
+		MeshNode->SetCustomHasVertexColor(false);
+		MeshNode->SetCustomUVCount(1);
+		MeshNode->SetCustomVertexCount(static_cast<int32>(MeshPlan.vertex_count));
+		MeshNode->SetCustomPolygonCount(static_cast<int32>(MeshPlan.triangle_count));
+	}
+
+	return true;
+}
+
+void UOpenSKPTranslator::PopulateMeshDescriptionFromPlannedMesh(
+	const openskp_unreal::PlannedMesh& MeshPlan,
+	FMeshDescription& OutMeshDescription,
+	UInterchangeResultsContainer* ResultsContainer,
+	const FString& SourceFilename,
+	int32* OutSkippedTriangles)
+{
+	OutMeshDescription.Empty();
+
+	FStaticMeshAttributes Attributes(OutMeshDescription);
+	Attributes.Register();
+
+	TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
+	if (VertexInstanceUVs.GetNumChannels() < 1)
+	{
+		VertexInstanceUVs.SetNumChannels(1);
+	}
+	TPolygonGroupAttributesRef<FName> PolygonGroupSlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+
+	OutMeshDescription.ReserveNewPolygonGroups(static_cast<int32>(MeshPlan.sections.size()));
+	OutMeshDescription.ReserveNewVertices(static_cast<int32>(MeshPlan.vertex_count));
+	OutMeshDescription.ReserveNewVertexInstances(static_cast<int32>(MeshPlan.vertex_count));
+	OutMeshDescription.ReserveNewTriangles(static_cast<int32>(MeshPlan.triangle_count));
+
+	// Weld FVertex positions across all sections of this mesh while keeping one FVertexInstance per
+	// plan vertex so OpenSKP's normals and UVs are preserved and shared edges connect adjacent triangles.
+	TMap<FVector3f, FVertexID> WeldedVerticesByPosition;
+	WeldedVerticesByPosition.Reserve(static_cast<int32>(MeshPlan.vertex_count));
+
+	int32 SkippedTriangles = 0;
+
+	// Sections in MeshPlan.sections are already ordered A to Z by slot_name (SPEC section 5).
+	for (const openskp_unreal::PlannedSection& Sec : MeshPlan.sections)
+	{
+		const FPolygonGroupID GroupID = OutMeshDescription.CreatePolygonGroup();
+		PolygonGroupSlotNames[GroupID] = FName(*Utf8ToFString(Sec.slot_name));
+
+		const std::size_t NumVerts = Sec.positions_cm.size();
+		TArray<FVertexID> SectionVertexIds;
+		TArray<FVertexInstanceID> SectionVertexInstances;
+		SectionVertexIds.Reserve(static_cast<int32>(NumVerts));
+		SectionVertexInstances.Reserve(static_cast<int32>(NumVerts));
+
+		for (std::size_t v = 0; v < NumVerts; ++v)
+		{
+			const FVector3f Position = NormalizeNegativeZero(Sec.positions_cm[v]);
+			FVertexID VertexID;
+			if (const FVertexID* ExistingVertexID = WeldedVerticesByPosition.Find(Position))
+			{
+				VertexID = *ExistingVertexID;
+			}
+			else
+			{
+				VertexID = OutMeshDescription.CreateVertex();
+				VertexPositions[VertexID] = Position;
+				WeldedVerticesByPosition.Add(Position, VertexID);
+			}
+
+			const FVertexInstanceID InstanceID = OutMeshDescription.CreateVertexInstance(VertexID);
+			const openskp_unreal::Vec3f& Nrm = Sec.normals[v];
+			VertexInstanceNormals[InstanceID] = FVector3f(Nrm.x, Nrm.y, Nrm.z);
+
+			const openskp_unreal::Vec2f& UV = Sec.uvs[v];
+			VertexInstanceUVs.Set(InstanceID, 0, FVector2f(UV.x, UV.y));
+
+			SectionVertexIds.Add(VertexID);
+			SectionVertexInstances.Add(InstanceID);
+		}
+
+		const std::size_t NumTris = Sec.indices.size() / 3;
+		for (std::size_t t = 0; t < NumTris; ++t)
+		{
+			const std::uint32_t i0 = Sec.indices[t * 3 + 0];
+			const std::uint32_t i1 = Sec.indices[t * 3 + 1];
+			const std::uint32_t i2 = Sec.indices[t * 3 + 2];
+
+			if (i0 < NumVerts && i1 < NumVerts && i2 < NumVerts &&
+				i0 != i1 && i1 != i2 && i0 != i2)
+			{
+				const FVertexID V0 = SectionVertexIds[static_cast<int32>(i0)];
+				const FVertexID V1 = SectionVertexIds[static_cast<int32>(i1)];
+				const FVertexID V2 = SectionVertexIds[static_cast<int32>(i2)];
+				if (V0 != V1 && V1 != V2 && V0 != V2)
+				{
+					// Keep triangle corner order as given by OpenSKP (SPEC section 4).
+					const FVertexInstanceID TriCorners[3] = {
+						SectionVertexInstances[static_cast<int32>(i0)],
+						SectionVertexInstances[static_cast<int32>(i1)],
+						SectionVertexInstances[static_cast<int32>(i2)],
+					};
+					OutMeshDescription.CreateTriangle(GroupID, TriCorners);
+				}
+				else
+				{
+					++SkippedTriangles;
+				}
+			}
+			else
+			{
+				++SkippedTriangles;
+			}
+		}
+	}
+
+	if (OutSkippedTriangles)
+	{
+		*OutSkippedTriangles = SkippedTriangles;
+	}
+
+	if (SkippedTriangles > 0)
+	{
+		const FString MeshName = Utf8ToFString(MeshPlan.asset_name);
+		const FString WarningMsg = FString::Printf(
+			TEXT("Mesh '%s': skipped %d degenerate or out-of-range %s."),
+			*MeshName,
+			SkippedTriangles,
+			SkippedTriangles == 1 ? TEXT("triangle") : TEXT("triangles"));
+
+		if (ResultsContainer)
+		{
+			if (UInterchangeResultWarning_Generic* WarningResult = ResultsContainer->Add<UInterchangeResultWarning_Generic>())
+			{
+				WarningResult->SourceAssetName = SourceFilename;
+				WarningResult->DestinationAssetName = MeshName;
+				WarningResult->AssetType = UStaticMesh::StaticClass();
+				WarningResult->Text = FText::FromString(WarningMsg);
+			}
+		}
+		else
+		{
+			UE_LOG(LogOpenSKPTranslator, Warning, TEXT("%s"), *WarningMsg);
+		}
+	}
+
+	// Hard and soft edges follow directly from OpenSKP's vertex normals without recomputing normals (SPEC section 5).
+	FStaticMeshOperations::DetermineEdgeHardnessesFromVertexInstanceNormals(OutMeshDescription);
+}
+
+TOptional<UE::Interchange::FMeshPayloadData> UOpenSKPTranslator::GetMeshPayloadData(
+	const FInterchangeMeshPayLoadKey& PayLoadKey,
+	const UE::Interchange::FAttributeStorage& PayloadAttributes) const
+{
+	const TSharedPtr<openskp_unreal::LoadedImportPlan, ESPMode::ThreadSafe> Loaded = EnsurePlanLoaded();
+	if (!Loaded.IsValid() || !Loaded->ok() || Loaded->plan() == nullptr)
+	{
+		return {};
+	}
+
+	int32 MeshIdx = INDEX_NONE;
+	if (!LexTryParseString(MeshIdx, *PayLoadKey.UniqueId))
+	{
+		return {};
+	}
+
+	const openskp_unreal::ImportPlan& Plan = *Loaded->plan();
+	if (MeshIdx < 0 || static_cast<std::size_t>(MeshIdx) >= Plan.meshes.size())
+	{
+		return {};
+	}
+
+	const FString SourceFilename = SourceData ? SourceData->GetFilename() : FString();
+	UE::Interchange::FMeshPayloadData Payload;
+	PopulateMeshDescriptionFromPlannedMesh(
+		Plan.meshes[static_cast<std::size_t>(MeshIdx)],
+		Payload.MeshDescription,
+		Results.Get(),
+		SourceFilename);
+
+	FTransform GlobalTransform = FTransform::Identity;
+	const UE::Interchange::FAttributeKey GlobalTransformKey{
+		UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform
+	};
+	if (PayloadAttributes.ContainAttribute(GlobalTransformKey))
+	{
+		PayloadAttributes.GetAttributeHandle<FTransform>(GlobalTransformKey).Get(GlobalTransform);
+		if (!GlobalTransform.Equals(FTransform::Identity))
+		{
+			FStaticMeshOperations::ApplyTransform(Payload.MeshDescription, GlobalTransform, /*bUseApplicationScale=*/true);
+		}
+	}
+
+	return Payload;
+}

@@ -1,0 +1,33 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "InterchangeGenericAssetsPipeline.h"
+
+#include "OpenSKPPipeline.generated.h"
+
+/**
+ * Dedicated Interchange assets pipeline for SketchUp (.skp) imports.
+ * Locks the geometry-preserving settings of D-18 (SPEC section 3) and places
+ * imported assets under <file>/StaticMeshes/, Materials/, and Textures/ (SPEC section 8).
+ */
+UCLASS(BlueprintType, editinlinenew)
+class OPENSKPIMPORTER_API UOpenSKPPipeline : public UInterchangeGenericAssetsPipeline
+{
+	GENERATED_BODY()
+
+public:
+	UOpenSKPPipeline();
+
+	/** Applies and locks the D-18 geometry and folder rules required by SPEC sections 3, 5, and 8. */
+	void ApplyFixedSettings();
+
+	virtual void PostLoad() override;
+	virtual void PreDialogCleanup(const FName PipelineStackName) override;
+	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
+
+protected:
+	virtual void ExecutePipeline(
+		UInterchangeBaseNodeContainer* InBaseNodeContainer,
+		const TArray<UInterchangeSourceData*>& InSourceDatas,
+		const FString& ContentBasePath) override;
+};
