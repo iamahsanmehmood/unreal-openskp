@@ -315,6 +315,18 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 			}
 		}
 
+		// SPEC section 9 (D-16): each placed node's SketchUp tag becomes an Unreal actor Layer
+		// (excluding the synthetic file-root actor so tags with 0 placed nodes stay empty),
+		// and hidden instances or actors under switched-off tags / hidden ancestors import not visible.
+		const FString NodeTagName = (!bIsRoot && !NodePlan.tag.empty())
+			? Utf8ToFString(NodePlan.tag)
+			: FString();
+		if (!NodeTagName.IsEmpty())
+		{
+			SceneNode->AddLayerName(NodeTagName);
+		}
+		SceneNode->SetCustomActorVisibility(NodePlan.effective_visible);
+
 		const FString OriginalNodeName = Utf8ToFString(bIsRoot ? Plan.model_name : NodePlan.source_name);
 		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
 			SceneNode,
@@ -330,6 +342,31 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 			SceneNode,
 			SketchUpNameIsGeneratedAttributeKey,
 			NodePlan.name_is_generated,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			SceneNode,
+			SketchUpTagAttributeKey,
+			NodeTagName,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Boolean(
+			SceneNode,
+			SketchUpHiddenAttributeKey,
+			NodePlan.hidden,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Boolean(
+			SceneNode,
+			SketchUpTagHiddenAttributeKey,
+			NodePlan.tag_hidden,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Boolean(
+			SceneNode,
+			SketchUpAncestorHiddenAttributeKey,
+			NodePlan.ancestor_hidden,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Boolean(
+			SceneNode,
+			EffectiveVisibleAttributeKey,
+			NodePlan.effective_visible,
 			FString());
 
 		for (const openskp_unreal::PlannedNode& Child : NodePlan.children)

@@ -98,6 +98,9 @@ struct PlannedNode {
     std::string definition_name;
     std::string tag;
     bool hidden = false;
+    bool tag_hidden = false;
+    bool ancestor_hidden = false;
+    bool effective_visible = true;
     std::optional<std::size_t> mesh_index;
     // Row-vector 4x4 matrix in Unreal space (centimetres, Z up, left-handed),
     // matching FMatrix::M[r][c] = local_matrix_ue[r * 4 + c]:
@@ -132,6 +135,7 @@ struct ImportPlan {
     std::size_t total_nodes = 0;
     std::size_t nodes_with_mesh = 0;
     std::size_t hidden_nodes = 0;
+    std::size_t not_visible_nodes = 0;
     std::size_t max_depth = 0;
     std::size_t scene_count = 0;
 

@@ -1,11 +1,21 @@
 #include "OpenSKPImporterModule.h"
 
+#include "Editor.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
+#include "InterchangeAssetUserData.h"
 #include "InterchangeGenericScenesPipeline.h"
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
+#include "Layers/Layer.h"
+#include "Layers/LayersSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "OpenSKPPipeline.h"
 #include "OpenSKPTranslator.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -81,16 +91,194 @@ void FOpenSKPImporterModule::StartupModule()
 {
 	UInterchangeManager::GetInterchangeManager().RegisterTranslator(UOpenSKPTranslator::StaticClass());
 	RegisterPipelineForTranslator();
+	RegisterLayerPersistenceDelegates();
 }
 
 void FOpenSKPImporterModule::ShutdownModule()
 {
+	UnregisterLayerPersistenceDelegates();
 	if (UObjectInitialized())
 	{
 		UnregisterPipelineForTranslator();
 	}
 	DefaultLevelPipeline.Reset();
 	DefaultPipeline.Reset();
+}
+
+void FOpenSKPImporterModule::RegisterLayerPersistenceDelegates()
+{
+	PreSaveWorldHandle = FEditorDelegates::PreSaveWorldWithContext.AddRaw(
+		this,
+		&FOpenSKPImporterModule::OnPreSaveWorld);
+	MapChangeHandle = FEditorDelegates::MapChange.AddRaw(
+		this,
+		&FOpenSKPImporterModule::OnMapChanged);
+	MapOpenedHandle = FEditorDelegates::OnMapOpened.AddRaw(
+		this,
+		&FOpenSKPImporterModule::OnMapOpened);
+}
+
+void FOpenSKPImporterModule::UnregisterLayerPersistenceDelegates()
+{
+	if (PreSaveWorldHandle.IsValid())
+	{
+		FEditorDelegates::PreSaveWorldWithContext.Remove(PreSaveWorldHandle);
+		PreSaveWorldHandle.Reset();
+	}
+	if (MapChangeHandle.IsValid())
+	{
+		FEditorDelegates::MapChange.Remove(MapChangeHandle);
+		MapChangeHandle.Reset();
+	}
+	if (MapOpenedHandle.IsValid())
+	{
+		FEditorDelegates::OnMapOpened.Remove(MapOpenedHandle);
+		MapOpenedHandle.Reset();
+	}
+}
+
+void FOpenSKPImporterModule::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSaveContext)
+{
+	if (!World || !GEditor)
+	{
+		return;
+	}
+
+	ULayersSubsystem* LayersSub = GEditor->GetEditorSubsystem<ULayersSubsystem>();
+	if (!LayersSub || LayersSub->GetWorld() != World)
+	{
+		return;
+	}
+
+	TArray<ULayer*> AllLayers;
+	LayersSub->AddAllLayersTo(AllLayers);
+
+	const FString Prefix(HiddenLayerKeyPrefix);
+	for (ULevel* Level : World->GetLevels())
+	{
+		if (!Level)
+		{
+			continue;
+		}
+		UInterchangeAssetUserData* LevelUserData = Level->GetAssetUserData<UInterchangeAssetUserData>();
+		if (!LevelUserData || !LevelUserData->MetaData.Contains(ManageLayerVisibilityKey))
+		{
+			continue;
+		}
+
+		TArray<FString> ExistingKeys;
+		LevelUserData->MetaData.GetKeys(ExistingKeys);
+		for (const FString& Key : ExistingKeys)
+		{
+			if (Key.StartsWith(Prefix))
+			{
+				LevelUserData->MetaData.Remove(Key);
+			}
+		}
+
+		for (const ULayer* Layer : AllLayers)
+		{
+			if (Layer && !Layer->IsVisible())
+			{
+				LevelUserData->MetaData.Add(Prefix + Layer->GetLayerName().ToString(), TEXT("true"));
+			}
+		}
+	}
+}
+
+void FOpenSKPImporterModule::OnMapChanged(uint32 MapChangeFlags)
+{
+	if (GEditor)
+	{
+		RestoreSavedLayerVisibilityForWorld(GEditor->GetEditorWorldContext().World());
+	}
+}
+
+void FOpenSKPImporterModule::OnMapOpened(const FString& Filename, bool bAsTemplate)
+{
+	if (GEditor)
+	{
+		RestoreSavedLayerVisibilityForWorld(GEditor->GetEditorWorldContext().World());
+	}
+}
+
+void FOpenSKPImporterModule::RestoreSavedLayerVisibilityForWorld(UWorld* World)
+{
+	if (bIsRestoringLayerVisibility || !World || !GEditor)
+	{
+		return;
+	}
+	TGuardValue<bool> ReentrancyGuard(bIsRestoringLayerVisibility, true);
+
+	ULayersSubsystem* LayersSub = GEditor->GetEditorSubsystem<ULayersSubsystem>();
+	if (!LayersSub || LayersSub->GetWorld() != World)
+	{
+		return;
+	}
+
+	const FString Prefix(HiddenLayerKeyPrefix);
+	TSet<FName> HiddenLayers;
+	for (ULevel* Level : World->GetLevels())
+	{
+		if (!Level)
+		{
+			continue;
+		}
+		const UInterchangeAssetUserData* LevelUserData = Level->GetAssetUserData<UInterchangeAssetUserData>();
+		if (!LevelUserData)
+		{
+			continue;
+		}
+		for (const TPair<FString, FString>& Pair : LevelUserData->MetaData)
+		{
+			if (Pair.Key.StartsWith(Prefix) && Pair.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+			{
+				const FString LayerNameStr = Pair.Key.RightChop(Prefix.Len());
+				if (!LayerNameStr.IsEmpty())
+				{
+					HiddenLayers.Add(FName(*LayerNameStr));
+				}
+			}
+		}
+	}
+
+	if (HiddenLayers.Num() == 0)
+	{
+		return;
+	}
+
+	for (ULevel* Level : World->GetLevels())
+	{
+		if (Level)
+		{
+			LayersSub->AddLevelLayerInformation(Level);
+		}
+	}
+
+	for (const FName& HiddenLayerName : HiddenLayers)
+	{
+		if (LayersSub->IsLayer(HiddenLayerName))
+		{
+			LayersSub->SetLayerVisibility(HiddenLayerName, false);
+		}
+	}
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		for (const FName& ActorLayer : Actor->Layers)
+		{
+			if (HiddenLayers.Contains(ActorLayer))
+			{
+				Actor->SetIsHiddenEdLayer(true);
+				break;
+			}
+		}
+	}
 }
 
 void FOpenSKPImporterModule::RegisterPipelineForTranslator()

@@ -26,6 +26,7 @@ public class OpenSKPImporter : ModuleRules
 			"OpenSKPCore",
 			"InterchangeFactoryNodes",
 			"InterchangeMessages",
+			"UnrealEd",
 		});
 	}
 }

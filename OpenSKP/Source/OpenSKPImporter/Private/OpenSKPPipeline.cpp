@@ -1,7 +1,9 @@
 #include "OpenSKPPipeline.h"
 
 #include "Components/SceneComponent.h"
+#include "Engine/Level.h"
 #include "GameFramework/Actor.h"
+#include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeAssetUserData.h"
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
@@ -16,7 +18,14 @@
 #include "Nodes/InterchangeFactoryBaseNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "OpenSKPCore/ImportPlan.h"
+#include "OpenSKPImporterModule.h"
 #include "OpenSKPTranslator.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Layers/Layer.h"
+#include "Layers/LayersSubsystem.h"
+#endif
 
 namespace
 {
@@ -326,6 +335,60 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 {
 	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
 	Super::ExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
+
+	if (!InBaseNodeContainer)
+	{
+		return;
+	}
+
+	// Ensure all OpenSKP user-defined attributes from translated UInterchangeSceneNode instances
+	// are present on their UInterchangeActorFactoryNode counterparts.
+	InBaseNodeContainer->IterateNodesOfType<UInterchangeActorFactoryNode>(
+		[InBaseNodeContainer](const FString& NodeUid, UInterchangeActorFactoryNode* ActorFactoryNode)
+		{
+			if (!ActorFactoryNode)
+			{
+				return;
+			}
+			FString ExistingTag;
+			FString PayloadKey;
+			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+				ActorFactoryNode,
+				UOpenSKPTranslator::SketchUpTagAttributeKey,
+				ExistingTag,
+				PayloadKey))
+			{
+				return;
+			}
+
+			const UInterchangeBaseNode* TranslatedNode = nullptr;
+			const FString CandidateTranslatedUid =
+				UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(ActorFactoryNode->GetUniqueID());
+			if (!CandidateTranslatedUid.IsEmpty())
+			{
+				TranslatedNode = InBaseNodeContainer->GetNode(CandidateTranslatedUid);
+			}
+			if (!TranslatedNode)
+			{
+				TArray<FString> TargetNodeUids;
+				ActorFactoryNode->GetTargetNodeUids(TargetNodeUids);
+				for (const FString& TargetUid : TargetNodeUids)
+				{
+					if (const UInterchangeBaseNode* CandidateNode = InBaseNodeContainer->GetNode(TargetUid))
+					{
+						TranslatedNode = CandidateNode;
+						break;
+					}
+				}
+			}
+			if (TranslatedNode)
+			{
+				UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(
+					TranslatedNode,
+					ActorFactoryNode,
+					/*bAddSourceNodeName=*/false);
+			}
+		});
 }
 
 void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
@@ -342,43 +405,193 @@ void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
 		return;
 	}
 
-	// UInterchangeGenericLevelPipeline sanitizes spaces to underscores when naming spawned actors.
-	// Restore the exact SketchUp name from OpenSKP.SketchUpName so actor labels keep spaces and
-	// repeated sibling labels unchanged (for example 40 actors all labelled "Deck board"; SPEC section 8).
-	FString DesiredLabel;
-	bool bFoundLabel = false;
-
-	if (InBaseNodeContainer)
+	const UInterchangeBaseNode* FactoryNode = InBaseNodeContainer ? InBaseNodeContainer->GetNode(NodeKey) : nullptr;
+	UInterchangeAssetUserData* RootUserData = nullptr;
+	if (USceneComponent* RootComp = SpawnedActor->GetRootComponent())
 	{
-		if (const UInterchangeBaseNode* FactoryNode = InBaseNodeContainer->GetNode(NodeKey))
+		RootUserData = RootComp->GetAssetUserData<UInterchangeAssetUserData>();
+		if (!RootUserData && FactoryNode)
+		{
+			RootUserData = NewObject<UInterchangeAssetUserData>(RootComp);
+			RootComp->AddAssetUserData(RootUserData);
+		}
+	}
+
+	auto ReadStringAttr = [&](const TCHAR* Key, FString& OutVal) -> bool
+	{
+		if (FactoryNode)
 		{
 			FString PayloadKey;
 			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
 				FactoryNode,
-				UOpenSKPTranslator::SketchUpNameAttributeKey,
-				DesiredLabel,
+				Key,
+				OutVal,
 				PayloadKey))
 			{
-				bFoundLabel = true;
+				if (RootUserData)
+				{
+					RootUserData->MetaData.Add(Key, OutVal);
+				}
+				return true;
 			}
 		}
-	}
-
-	if (!bFoundLabel && SpawnedActor->GetRootComponent())
-	{
-		if (const UInterchangeAssetUserData* UserData =
-			SpawnedActor->GetRootComponent()->GetAssetUserData<UInterchangeAssetUserData>())
+		if (RootUserData)
 		{
-			if (const FString* Found = UserData->MetaData.Find(UOpenSKPTranslator::SketchUpNameAttributeKey))
+			if (const FString* Found = RootUserData->MetaData.Find(Key))
 			{
-				DesiredLabel = *Found;
-				bFoundLabel = true;
+				OutVal = *Found;
+				return true;
 			}
 		}
-	}
+		return false;
+	};
 
-	if (bFoundLabel && !DesiredLabel.IsEmpty())
+	auto ReadBoolAttr = [&](const TCHAR* Key, bool& OutVal) -> bool
+	{
+		if (FactoryNode)
+		{
+			FString PayloadKey;
+			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+				FactoryNode,
+				Key,
+				OutVal,
+				PayloadKey))
+			{
+				if (RootUserData)
+				{
+					RootUserData->MetaData.Add(Key, OutVal ? TEXT("true") : TEXT("false"));
+				}
+				return true;
+			}
+		}
+		if (RootUserData)
+		{
+			if (const FString* Found = RootUserData->MetaData.Find(Key))
+			{
+				OutVal = Found->Equals(TEXT("true"), ESearchCase::IgnoreCase) || *Found == TEXT("1");
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// UInterchangeGenericLevelPipeline sanitizes spaces to underscores when naming spawned actors.
+	// Restore the exact SketchUp name from OpenSKP.SketchUpName so actor labels keep spaces and
+	// repeated sibling labels unchanged (for example 40 actors all labelled "Deck board"; SPEC section 8).
+	FString DesiredLabel;
+	if (ReadStringAttr(UOpenSKPTranslator::SketchUpNameAttributeKey, DesiredLabel) && !DesiredLabel.IsEmpty())
 	{
 		SpawnedActor->SetActorLabel(DesiredLabel, /*bMarkDirty=*/false);
+	}
+
+	// Ensure string & bool metadata attributes stay mirrored on RootComponent's UInterchangeAssetUserData.
+	FString DummyDef;
+	ReadStringAttr(UOpenSKPTranslator::SketchUpDefinitionAttributeKey, DummyDef);
+	bool bDummyGenerated = false;
+	ReadBoolAttr(UOpenSKPTranslator::SketchUpNameIsGeneratedAttributeKey, bDummyGenerated);
+
+	// SPEC section 9 (D-16): register the actor's SketchUp tag as an Unreal Layer and apply visibility.
+	FString SketchUpTag;
+	const bool bHasTagAttr = ReadStringAttr(UOpenSKPTranslator::SketchUpTagAttributeKey, SketchUpTag);
+
+	bool bInstanceHidden = false;
+	const bool bHasHiddenAttr = ReadBoolAttr(UOpenSKPTranslator::SketchUpHiddenAttributeKey, bInstanceHidden);
+
+	bool bTagHidden = false;
+	const bool bHasTagHiddenAttr = ReadBoolAttr(UOpenSKPTranslator::SketchUpTagHiddenAttributeKey, bTagHidden);
+
+	bool bAncestorHidden = false;
+	const bool bHasAncestorHiddenAttr =
+		ReadBoolAttr(UOpenSKPTranslator::SketchUpAncestorHiddenAttributeKey, bAncestorHidden);
+
+	bool bEffectiveVisible = true;
+	const bool bHasEffectiveVisibleAttr =
+		ReadBoolAttr(UOpenSKPTranslator::EffectiveVisibleAttributeKey, bEffectiveVisible);
+
+	if (bHasTagAttr && !SketchUpTag.IsEmpty())
+	{
+		const FName LayerFName(*SketchUpTag);
+#if WITH_EDITOR
+		ULayersSubsystem* LayersSub = GEditor ? GEditor->GetEditorSubsystem<ULayersSubsystem>() : nullptr;
+		if (LayersSub && SpawnedActor->GetWorld() && LayersSub->GetWorld() == SpawnedActor->GetWorld())
+		{
+			if (SpawnedActor->Layers.Contains(LayerFName))
+			{
+				LayersSub->InitializeNewActorLayers(SpawnedActor);
+			}
+			else
+			{
+				LayersSub->AddActorToLayer(SpawnedActor, LayerFName);
+			}
+			SpawnedActor->Layers.AddUnique(LayerFName);
+
+			if (!LayersSub->IsLayer(LayerFName))
+			{
+				LayersSub->DisassociateActorFromLayers(SpawnedActor);
+				SpawnedActor->Layers.Remove(LayerFName);
+				LayersSub->AddActorToLayer(SpawnedActor, LayerFName);
+				SpawnedActor->Layers.AddUnique(LayerFName);
+			}
+
+			if (ULayer* Layer = LayersSub->GetLayer(LayerFName))
+			{
+				if (Layer->IsVisible() != !bTagHidden)
+				{
+					LayersSub->SetLayerVisibility(LayerFName, !bTagHidden);
+				}
+			}
+
+			bool bSelectionChanged = false;
+			bool bActorModified = false;
+			LayersSub->UpdateActorVisibility(
+				SpawnedActor,
+				bSelectionChanged,
+				bActorModified,
+				/*bNotifySelectionChange=*/false,
+				/*bRedrawViewports=*/false);
+		}
+		else
+#endif
+		{
+			SpawnedActor->Layers.AddUnique(LayerFName);
+		}
+
+		// Persist layer visibility metadata on ULevel (since UWorld::Layers is UPROPERTY(Transient) in UE 5.8)
+		// so switched-off ULayer states survive Save Level and reopening the map.
+		if (ULevel* ActorLevel = SpawnedActor->GetLevel())
+		{
+			UInterchangeAssetUserData* LevelUserData = ActorLevel->GetAssetUserData<UInterchangeAssetUserData>();
+			if (!LevelUserData)
+			{
+				LevelUserData = NewObject<UInterchangeAssetUserData>(ActorLevel);
+				ActorLevel->AddAssetUserData(LevelUserData);
+			}
+			LevelUserData->MetaData.Add(FOpenSKPImporterModule::ManageLayerVisibilityKey, TEXT("true"));
+			const FString HiddenLayerKey = FString(FOpenSKPImporterModule::HiddenLayerKeyPrefix) + SketchUpTag;
+			if (bTagHidden)
+			{
+				LevelUserData->MetaData.Add(HiddenLayerKey, TEXT("true"));
+			}
+			else
+			{
+				LevelUserData->MetaData.Remove(HiddenLayerKey);
+			}
+		}
+	}
+
+	if (bHasEffectiveVisibleAttr || bHasHiddenAttr || bHasTagHiddenAttr || bHasAncestorHiddenAttr)
+	{
+		const bool bHiddenByInstanceOrAncestor =
+			bInstanceHidden || bAncestorHidden || (!bEffectiveVisible && !bTagHidden);
+#if WITH_EDITOR
+		// Persist instance / hidden-group visibility in bHiddenEd (saved on AActor and applied on map load)
+		// alongside SetIsTemporarilyHiddenInEditor for the active session, leaving tag-only hidden actors
+		// on ULayer visibility (bHiddenEd == false) so switching the Layer on shows them.
+		SpawnedActor->bHiddenEd = bHiddenByInstanceOrAncestor;
+		SpawnedActor->SetIsTemporarilyHiddenInEditor(bHiddenByInstanceOrAncestor);
+		SpawnedActor->SetIsHiddenEdLayer(bTagHidden);
+		SpawnedActor->MarkComponentsRenderStateDirty();
+#endif
+		SpawnedActor->SetActorHiddenInGame(!bEffectiveVisible);
 	}
 }

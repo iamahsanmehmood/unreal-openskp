@@ -469,10 +469,19 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
     // 4. Scene hierarchy and placement statistics.
     std::map<std::string, std::size_t, UnsignedLexCompare> tag_node_counts;
 
+    auto is_tag_switched_off = [&](const std::string& tag_name) -> bool {
+        if (tag_name.empty()) {
+            return false;
+        }
+        const auto it = scene.layer_hidden.find(tag_name);
+        return (it != scene.layer_hidden.end()) ? it->second : false;
+    };
+
     auto convert_node = [&](auto& self,
                             const openskp::InstancedNode& src_node,
                             std::size_t depth,
-                            const std::string& node_uid) -> PlannedNode {
+                            const std::string& node_uid,
+                            bool parent_effective_visible) -> PlannedNode {
         PlannedNode out;
         out.uid = node_uid;
         out.source_name = src_node.name;
@@ -491,13 +500,24 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
             }
         }
 
-        if (depth > 0) {
+        if (depth == 0) {
+            out.tag_hidden = false;
+            out.ancestor_hidden = false;
+            out.effective_visible = true;
+        } else {
+            out.tag_hidden = is_tag_switched_off(out.tag);
+            out.ancestor_hidden = !parent_effective_visible;
+            out.effective_visible = !out.hidden && !out.tag_hidden && !out.ancestor_hidden;
+
             plan.total_nodes += 1;
             if (depth > plan.max_depth) {
                 plan.max_depth = depth;
             }
             if (out.hidden) {
                 plan.hidden_nodes += 1;
+            }
+            if (!out.effective_visible) {
+                plan.not_visible_nodes += 1;
             }
             if (out.mesh_index.has_value()) {
                 plan.nodes_with_mesh += 1;
@@ -512,13 +532,13 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
             const std::string key = SanitizeUnrealAssetName(key_raw, "Node");
             const std::size_t ord = sibling_ordinals[AsciiLowerKey(key)]++;
             const std::string child_uid = node_uid + "/" + key + "_" + std::to_string(ord);
-            out.children.push_back(self(self, child, depth + 1, child_uid));
+            out.children.push_back(self(self, child, depth + 1, child_uid, out.effective_visible));
         }
 
         return out;
     };
 
-    plan.root_node = convert_node(convert_node, scene.scene_hierarchy, 0, "root");
+    plan.root_node = convert_node(convert_node, scene.scene_hierarchy, 0, "root", true);
 
     // 5. Tags sorted A to Z.
     std::map<std::string, bool, UnsignedLexCompare> all_tags;

@@ -4,6 +4,7 @@ What changes for users, newest first.
 
 ## Unreleased
 
+- Import SketchUp tags as actor Layers and import actors on switched-off tags and hidden instances as not visible (`D-16`).
 - Place the SketchUp scene hierarchy under one root actor named after the file on **Import Into Level** (preserving nested, scaled, and mirrored placements, empty container actors, unchanged actor labels, and `OpenSKP.SketchUpName` user-defined attributes across actors and assets; `D-09`, `D-19`).
 - Import distinct front and back face materials (including unpainted style front and back colours) as separate single-sided sections without flipping faces or recomputing normals (`D-10`).
 - Import embedded SketchUp textures as `UTexture2D` assets (one per unique image, decoded from the file's image bytes) wired to `BaseColorTexture` with `1 − V` texture coordinates.

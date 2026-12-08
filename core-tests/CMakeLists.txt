@@ -68,4 +68,5 @@ add_test(NAME garden_studio_triangle_winding COMMAND core_tests garden_studio_tr
 add_test(NAME material_naming_d20 COMMAND core_tests material_naming_d20)
 add_test(NAME front_and_back_faces COMMAND core_tests front_and_back_faces)
 add_test(NAME nested_and_mirrored_plans COMMAND core_tests nested_and_mirrored_plans)
+add_test(NAME tags_and_hidden_things COMMAND core_tests tags_and_hidden_things)
 add_test(NAME names_and_damaged_files COMMAND core_tests names_and_damaged_files)

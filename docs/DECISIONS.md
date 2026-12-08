@@ -91,3 +91,4 @@ When a decision changes, add a line here: date, ID, what changed, and the propos
 | 2026-12-06 | SPEC 4 | Triangle corner order: "reverse" (Proposed) → "keep as given" (Decided); 616 of 616 triangles face the right way unchanged | #2 |
 | 2026-12-07 | SPEC 6 | Texture V coordinate: Open → Decided (`1 − V`), checked on `Cedar cladding` and `Deck boards` against the reference pictures | #16 |
 | 2026-12-07 | D-17, SPEC 6 | Colour factor on textured materials: `(1, 1, 1, alpha)` when not colorized, converted linear colour when `colorized` is true (`base_color_srgb` keeps the library value) | #16 |
+| 2026-12-08 | D-16, SPEC 9 | Persistent visibility across level save/reload (`bHiddenEd`, `bHidden`, and `ULayer` visibility saved on `ULevel` asset user data) with editor and game unhide rules | #19 |

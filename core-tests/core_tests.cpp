@@ -1101,6 +1101,221 @@ void TestNestedAndMirroredPlans(const std::filesystem::path& repo_root, TestCont
     }
 }
 
+void TestTagsAndHiddenThings(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // 1. garden_studio.skp: 9 tags (including 3 zero-node tags Annotations, Glazing, Layer0 not inflated by ROOT),
+    // 0 hidden nodes, 0 not-visible nodes, all 99 placed nodes effective_visible == true (SPEC section 9, D-16).
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "garden_studio.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "garden_studio.json";
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            return;
+        }
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "garden_studio loaded for tags & hidden test");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            VerifyPlanAgainstExpectedJson("garden_studio", plan, expected, ctx);
+
+            ctx.CheckEq(plan.hidden_nodes, std::size_t{0}, "garden_studio hidden_nodes == 0");
+            ctx.CheckEq(plan.not_visible_nodes, std::size_t{0}, "garden_studio not_visible_nodes == 0");
+            ctx.Check(plan.root_node.effective_visible, "garden_studio root effective_visible == true");
+            ctx.Check(!plan.root_node.tag_hidden, "garden_studio root tag_hidden == false");
+            ctx.Check(!plan.root_node.ancestor_hidden, "garden_studio root ancestor_hidden == false");
+
+            std::map<std::string, std::size_t> actual_counts_by_tag;
+            auto walk_garden = [&](auto& self, const PlannedNode& node, bool is_root) -> void {
+                if (!is_root) {
+                    ctx.Check(!node.hidden, "garden_studio node not hidden: " + node.actor_label);
+                    ctx.Check(!node.tag_hidden, "garden_studio node not tag_hidden: " + node.actor_label);
+                    ctx.Check(!node.ancestor_hidden, "garden_studio node not ancestor_hidden: " + node.actor_label);
+                    ctx.Check(node.effective_visible, "garden_studio node effective_visible: " + node.actor_label);
+                    actual_counts_by_tag[node.tag] += 1;
+                }
+                for (const PlannedNode& c : node.children) {
+                    self(self, c, false);
+                }
+            };
+            walk_garden(walk_garden, plan.root_node, true);
+
+            for (const json& et : expected.at("tags")) {
+                const std::string tag_name = et.at("name").get<std::string>();
+                const std::size_t exp_nodes = et.at("nodes").get<std::size_t>();
+                const std::size_t got_nodes = actual_counts_by_tag.count(tag_name) ? actual_counts_by_tag[tag_name] : 0;
+                ctx.CheckEq(got_nodes, exp_nodes, "garden_studio non-root nodes on tag " + tag_name);
+            }
+        }
+    }
+
+    // 2. hidden_tags.skp: 10 placed nodes across 4 tags (Furniture: 3, Layer0: 3, Plants: 2, Switched off: 2 hidden),
+    // 2 instance-hidden nodes (Hidden crate, Hidden group), 6 total not-visible nodes (including children inside
+    // switched-off or hidden parent groups), 4 visible nodes, and Wall with a hidden top has 20 triangles (hidden face omitted).
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "hidden_tags.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "hidden_tags.json";
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            return;
+        }
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "hidden_tags loaded for tags & hidden test");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            VerifyPlanAgainstExpectedJson("hidden_tags", plan, expected, ctx);
+
+            ctx.CheckEq(plan.total_nodes, std::size_t{10}, "hidden_tags total_nodes == 10");
+            ctx.CheckEq(plan.nodes_with_mesh, std::size_t{8}, "hidden_tags nodes_with_mesh == 8");
+            ctx.CheckEq(plan.hidden_nodes, std::size_t{2}, "hidden_tags hidden_nodes == 2");
+            ctx.CheckEq(plan.not_visible_nodes, std::size_t{6}, "hidden_tags not_visible_nodes == 6");
+            ctx.Check(plan.root_node.effective_visible, "hidden_tags root effective_visible == true");
+
+            auto expect_node_vis = [&](const PlannedNode* node,
+                                       const char* expected_label,
+                                       const char* expected_tag,
+                                       bool exp_hidden,
+                                       bool exp_tag_hidden,
+                                       bool exp_ancestor_hidden,
+                                       bool exp_effective_visible,
+                                       bool exp_has_mesh) {
+                ctx.Check(node != nullptr, std::string("hidden_tags has node ") + expected_label);
+                if (!node) {
+                    return;
+                }
+                const std::string pfx = std::string("hidden_tags[") + expected_label + "] ";
+                ctx.CheckEq(node->tag, std::string(expected_tag), pfx + "tag");
+                ctx.CheckEq(node->hidden, exp_hidden, pfx + "hidden");
+                ctx.CheckEq(node->tag_hidden, exp_tag_hidden, pfx + "tag_hidden");
+                ctx.CheckEq(node->ancestor_hidden, exp_ancestor_hidden, pfx + "ancestor_hidden");
+                ctx.CheckEq(node->effective_visible, exp_effective_visible, pfx + "effective_visible");
+                ctx.CheckEq(node->mesh_index.has_value(), exp_has_mesh, pfx + "has_mesh");
+            };
+
+            expect_node_vis(
+                FindDirectChildByLabel(plan.root_node, "Visible crate"),
+                "Visible crate", "Furniture", false, false, false, true, true);
+            expect_node_vis(
+                FindDirectChildByLabel(plan.root_node, "Hidden crate"),
+                "Hidden crate", "Furniture", true, false, false, false, true);
+            expect_node_vis(
+                FindDirectChildByLabel(plan.root_node, "Crate on a switched-off tag"),
+                "Crate on a switched-off tag", "Switched off", false, true, false, false, true);
+            expect_node_vis(
+                FindDirectChildByLabel(plan.root_node, "Plant one"),
+                "Plant one", "Plants", false, false, false, true, true);
+            expect_node_vis(
+                FindDirectChildByLabel(plan.root_node, "Plant two"),
+                "Plant two", "Plants", false, false, false, true, true);
+
+            const PlannedNode* group_switched_off =
+                FindDirectChildByLabel(plan.root_node, "Group on a switched-off tag");
+            expect_node_vis(
+                group_switched_off,
+                "Group on a switched-off tag", "Switched off", false, true, false, false, false);
+            if (group_switched_off) {
+                expect_node_vis(
+                    FindDirectChildByLabel(*group_switched_off, "Crate inside"),
+                    "Crate inside", "Furniture", false, false, true, false, true);
+            }
+
+            const PlannedNode* hidden_group = FindDirectChildByLabel(plan.root_node, "Hidden group");
+            expect_node_vis(
+                hidden_group,
+                "Hidden group", "Layer0", true, false, false, false, false);
+            if (hidden_group) {
+                expect_node_vis(
+                    FindDirectChildByLabel(*hidden_group, "Crate inside a hidden group"),
+                    "Crate inside a hidden group", "Layer0", false, false, true, false, true);
+            }
+
+            const PlannedNode* wall_hidden_top =
+                FindDirectChildByLabel(plan.root_node, "Wall with a hidden top");
+            expect_node_vis(
+                wall_hidden_top,
+                "Wall with a hidden top", "Layer0", false, false, false, true, true);
+            if (wall_hidden_top && wall_hidden_top->mesh_index.has_value() &&
+                *wall_hidden_top->mesh_index < plan.meshes.size()) {
+                const PlannedMesh& wall_mesh = plan.meshes[*wall_hidden_top->mesh_index];
+                ctx.CheckEq(
+                    wall_mesh.triangle_count,
+                    std::size_t{20},
+                    "Wall with a hidden top omits hidden top face (20 triangles = 5 faces * 4 front+back tris)");
+            }
+        }
+    }
+
+    // 3. Synthetic multi-level ancestor propagation and root tag isolation:
+    {
+        openskp::InstancedScene synth;
+        synth.layer_hidden["Layer0"] = false;
+        synth.layer_hidden["OffLayer"] = true;
+        synth.layer_hidden["OnLayer"] = false;
+        synth.layer_hidden["UnusedOffLayer"] = true;
+
+        synth.scene_hierarchy.name = "ROOT";
+        synth.scene_hierarchy.definition_name = "ROOT_MODEL";
+        // Even if ROOT carries a switched-off layer string in synthetic input, root itself stays visible
+        // and does not increment UnusedOffLayer's node_count.
+        synth.scene_hierarchy.layer = "UnusedOffLayer";
+
+        openskp::InstancedNode outer;
+        outer.name = "Outer on OffLayer";
+        outer.definition_name = "OuterDef";
+        outer.layer = "OffLayer";
+
+        openskp::InstancedNode mid;
+        mid.name = "Mid on OnLayer";
+        mid.definition_name = "MidDef";
+        mid.layer = "OnLayer";
+
+        openskp::InstancedNode leaf_vis_tag;
+        leaf_vis_tag.name = "Leaf on OnLayer";
+        leaf_vis_tag.definition_name = "LeafDef";
+        leaf_vis_tag.layer = "OnLayer";
+
+        openskp::InstancedNode leaf_both;
+        leaf_both.name = "Leaf hidden and OffLayer";
+        leaf_both.definition_name = "LeafDef";
+        leaf_both.layer = "OffLayer";
+        leaf_both.hidden = true;
+
+        mid.children.push_back(std::move(leaf_vis_tag));
+        mid.children.push_back(std::move(leaf_both));
+        outer.children.push_back(std::move(mid));
+        synth.scene_hierarchy.children.push_back(std::move(outer));
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromScene(synth, "synth_vis");
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "synth_vis FromScene succeeded");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            ctx.Check(plan.root_node.effective_visible, "synth_vis root stays visible");
+            ctx.CheckEq(plan.total_nodes, std::size_t{4}, "synth_vis total_nodes == 4");
+            ctx.CheckEq(plan.hidden_nodes, std::size_t{1}, "synth_vis hidden_nodes == 1");
+            ctx.CheckEq(plan.not_visible_nodes, std::size_t{4}, "synth_vis all 4 descendants inherit non-visibility");
+
+            std::map<std::string, PlannedTag> tags_by_name;
+            for (const PlannedTag& pt : plan.tags) {
+                tags_by_name[pt.name] = pt;
+            }
+            ctx.CheckEq(tags_by_name["UnusedOffLayer"].node_count, std::size_t{0}, "ROOT not counted on UnusedOffLayer");
+            ctx.Check(tags_by_name["UnusedOffLayer"].hidden, "UnusedOffLayer keeps hidden == true");
+            ctx.CheckEq(tags_by_name["OffLayer"].node_count, std::size_t{2}, "OffLayer has 2 nodes");
+            ctx.CheckEq(tags_by_name["OnLayer"].node_count, std::size_t{2}, "OnLayer has 2 nodes");
+
+            const PlannedNode& n_outer = plan.root_node.children[0];
+            const PlannedNode& n_mid = n_outer.children[0];
+            const PlannedNode& n_leaf1 = n_mid.children[0];
+            const PlannedNode& n_leaf2 = n_mid.children[1];
+
+            ctx.Check(n_outer.tag_hidden && !n_outer.ancestor_hidden && !n_outer.effective_visible, "outer flags");
+            ctx.Check(!n_mid.tag_hidden && n_mid.ancestor_hidden && !n_mid.effective_visible, "mid inherits ancestor_hidden");
+            ctx.Check(!n_leaf1.tag_hidden && n_leaf1.ancestor_hidden && !n_leaf1.effective_visible, "depth-3 leaf inherits ancestor_hidden");
+            ctx.Check(n_leaf2.hidden && n_leaf2.tag_hidden && n_leaf2.ancestor_hidden && !n_leaf2.effective_visible, "combined hidden+tag_hidden+ancestor_hidden");
+        }
+    }
+}
+
 void TestNamesAndDamagedFiles(const std::filesystem::path& repo_root, TestContext& ctx) {
     ctx.CheckEq(SanitizeUnrealAssetName("Garden studio"), std::string("Garden_studio"), "space to underscore");
     ctx.CheckEq(SanitizeUnrealAssetName("Group1#1"), std::string("Group1_1"), "hash to underscore");
@@ -1434,6 +1649,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "nested_and_mirrored_plans") {
         ran_any = true;
         TestNestedAndMirroredPlans(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "tags_and_hidden_things") {
+        ran_any = true;
+        TestTagsAndHiddenThings(repo_root, ctx);
     }
     if (filter == "all" || filter == "names_and_damaged_files") {
         ran_any = true;

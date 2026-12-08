@@ -37,6 +37,11 @@ public:
 	static constexpr const TCHAR* SketchUpNameAttributeKey = TEXT("OpenSKP.SketchUpName");
 	static constexpr const TCHAR* SketchUpDefinitionAttributeKey = TEXT("OpenSKP.SketchUpDefinition");
 	static constexpr const TCHAR* SketchUpNameIsGeneratedAttributeKey = TEXT("OpenSKP.NameIsGenerated");
+	static constexpr const TCHAR* SketchUpTagAttributeKey = TEXT("OpenSKP.SketchUpTag");
+	static constexpr const TCHAR* SketchUpHiddenAttributeKey = TEXT("OpenSKP.SketchUpHidden");
+	static constexpr const TCHAR* SketchUpTagHiddenAttributeKey = TEXT("OpenSKP.SketchUpTagHidden");
+	static constexpr const TCHAR* SketchUpAncestorHiddenAttributeKey = TEXT("OpenSKP.AncestorHidden");
+	static constexpr const TCHAR* EffectiveVisibleAttributeKey = TEXT("OpenSKP.EffectiveVisible");
 
 	static void PopulateMeshDescriptionFromPlannedMesh(
 		const openskp_unreal::PlannedMesh& MeshPlan,
