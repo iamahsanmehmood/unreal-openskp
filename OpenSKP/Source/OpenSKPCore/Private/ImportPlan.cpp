@@ -368,6 +368,8 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
         mesh_index_by_id[res.id] = i;
 
         mesh.sections.reserve(res.primitives.size());
+        std::unordered_map<std::size_t, std::size_t> section_index_by_material;
+
         for (std::size_t prim_idx = 0; prim_idx < res.primitives.size(); ++prim_idx) {
             const auto& prim = res.primitives[prim_idx];
             if (prim.material_index >= raw_material_to_plan_index.size()) {
@@ -377,22 +379,34 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
                     " (material count: " + std::to_string(raw_material_to_plan_index.size()) + ")");
             }
 
-            PlannedSection sec;
-            sec.material_index = raw_material_to_plan_index[prim.material_index];
-            sec.slot_name = plan.materials[sec.material_index].asset_name;
-            sec.material_source_name = plan.materials[sec.material_index].source_name;
+            const std::size_t mapped_mat_idx = raw_material_to_plan_index[prim.material_index];
+            PlannedSection* sec_ptr = nullptr;
+            const auto sec_it = section_index_by_material.find(mapped_mat_idx);
+            if (sec_it != section_index_by_material.end()) {
+                sec_ptr = &mesh.sections[sec_it->second];
+            } else {
+                section_index_by_material[mapped_mat_idx] = mesh.sections.size();
+                PlannedSection new_sec;
+                new_sec.material_index = mapped_mat_idx;
+                new_sec.slot_name = plan.materials[mapped_mat_idx].asset_name;
+                new_sec.material_source_name = plan.materials[mapped_mat_idx].source_name;
+                mesh.sections.push_back(std::move(new_sec));
+                sec_ptr = &mesh.sections.back();
+            }
+            PlannedSection& sec = *sec_ptr;
 
+            const std::size_t vert_offset = sec.positions_cm.size();
             const std::size_t vert_count = prim.positions.size() / 3;
-            sec.positions_cm.resize(vert_count);
+            sec.positions_cm.resize(vert_offset + vert_count);
             for (std::size_t v = 0; v < vert_count; ++v) {
                 const float x_m = prim.positions[v * 3 + 0];
                 const float y_m = prim.positions[v * 3 + 1];
                 const float z_m = prim.positions[v * 3 + 2];
-                sec.positions_cm[v] = Vec3f{x_m * 100.0f, z_m * 100.0f, y_m * 100.0f};
+                sec.positions_cm[vert_offset + v] = Vec3f{x_m * 100.0f, z_m * 100.0f, y_m * 100.0f};
             }
 
             const std::size_t norm_count = prim.normals.size() / 3;
-            sec.normals.resize(vert_count);
+            sec.normals.resize(vert_offset + vert_count);
             for (std::size_t v = 0; v < vert_count; ++v) {
                 if (v < norm_count) {
                     const float nx = prim.normals[v * 3 + 0];
@@ -403,40 +417,43 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
                     const float uz = ny;
                     const float len = std::sqrt(ux * ux + uy * uy + uz * uz);
                     if (len > 1e-12f) {
-                        sec.normals[v] = Vec3f{ux / len, uy / len, uz / len};
+                        sec.normals[vert_offset + v] = Vec3f{ux / len, uy / len, uz / len};
                     } else {
-                        sec.normals[v] = Vec3f{0.0f, 0.0f, 1.0f};
+                        sec.normals[vert_offset + v] = Vec3f{0.0f, 0.0f, 1.0f};
                     }
                 } else {
-                    sec.normals[v] = Vec3f{0.0f, 0.0f, 1.0f};
+                    sec.normals[vert_offset + v] = Vec3f{0.0f, 0.0f, 1.0f};
                 }
             }
 
             const std::size_t uv_count = prim.uvs.size() / 2;
-            sec.uvs.resize(vert_count);
+            sec.uvs.resize(vert_offset + vert_count);
             for (std::size_t v = 0; v < vert_count; ++v) {
                 if (v < uv_count) {
                     // OpenSKP emits SketchUp's bottom-left UV origin (+V upward); Unreal samples
                     // UTexture2D from a top-left UV origin (+V downward) (SPEC section 6).
-                    sec.uvs[v] = Vec2f{prim.uvs[v * 2 + 0], 1.0f - prim.uvs[v * 2 + 1]};
+                    sec.uvs[vert_offset + v] = Vec2f{prim.uvs[v * 2 + 0], 1.0f - prim.uvs[v * 2 + 1]};
                 }
             }
 
-            // Keep triangle corner order (i0, i1, i2) unchanged (SPEC section 4).
-            sec.indices = prim.indices;
-            sec.back_triangle_count = prim.back_triangles.size();
-            sec.unpainted_back = prim.unpainted_back;
+            // Keep triangle corner order (i0, i1, i2) unchanged (SPEC section 4), offsetting indices into the section.
+            const std::uint32_t idx_offset = static_cast<std::uint32_t>(vert_offset);
+            const std::size_t old_idx_count = sec.indices.size();
+            sec.indices.resize(old_idx_count + prim.indices.size());
+            for (std::size_t k = 0; k < prim.indices.size(); ++k) {
+                sec.indices[old_idx_count + k] = prim.indices[k] + idx_offset;
+            }
+            sec.back_triangle_count += prim.back_triangles.size();
+            sec.unpainted_back = sec.unpainted_back || prim.unpainted_back;
 
-            const std::size_t tri_count = sec.indices.size() / 3;
+            const std::size_t tri_count = prim.indices.size() / 3;
             mesh.triangle_count += tri_count;
-            mesh.back_triangle_count += sec.back_triangle_count;
+            mesh.back_triangle_count += prim.back_triangles.size();
             mesh.vertex_count += vert_count;
-
-            mesh.sections.push_back(std::move(sec));
         }
 
         // Order sections A to Z by the material's asset name (SPEC section 5).
-        std::stable_sort(
+        std::sort(
             mesh.sections.begin(),
             mesh.sections.end(),
             [](const PlannedSection& a, const PlannedSection& b) {

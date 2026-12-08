@@ -593,6 +593,321 @@ void TestMaterialNamingD20(const std::filesystem::path& repo_root, TestContext& 
     }
 }
 
+void TestFrontAndBackFaces(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // 1. two_sided.skp (SPEC section 7, D-10): five single-face panels painted every way.
+    // In SketchUp, each panel lies on Y = 0 with its front looking towards -Y_skp; under
+    // D-09 (Y_ue = -Y_skp), the front faces +Y_ue (0, +1, 0) towards the "Front side" camera
+    // and the back faces -Y_ue (0, -1, 0) towards the "Back side" camera.
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "two_sided.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "two_sided.json";
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            return;
+        }
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "two_sided.skp loaded for front/back test");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            VerifyPlanAgainstExpectedJson("two_sided", plan, expected, ctx);
+
+            std::map<std::string, const PlannedMesh*> meshes_by_asset;
+            for (const PlannedMesh& m : plan.meshes) {
+                meshes_by_asset[m.asset_name] = &m;
+            }
+
+            std::size_t total_tris_checked = 0;
+            std::size_t total_back_tris_checked = 0;
+
+            for (const PlannedMesh& mesh : plan.meshes) {
+                for (const PlannedSection& sec : mesh.sections) {
+                    const std::size_t tri_count = sec.indices.size() / 3;
+                    total_back_tris_checked += sec.back_triangle_count;
+                    for (std::size_t v = 0; v < sec.positions_cm.size(); ++v) {
+                        ctx.CheckNear(
+                            sec.positions_cm[v].y,
+                            0.0,
+                            1e-3,
+                            mesh.asset_name + "/" + sec.slot_name + " lies on Y = 0 plane");
+                    }
+                    for (std::size_t t = 0; t < tri_count; ++t) {
+                        const std::uint32_t i0 = sec.indices[t * 3 + 0];
+                        const std::uint32_t i1 = sec.indices[t * 3 + 1];
+                        const std::uint32_t i2 = sec.indices[t * 3 + 2];
+                        ctx.Check(
+                            i0 < sec.positions_cm.size() &&
+                            i1 < sec.positions_cm.size() &&
+                            i2 < sec.positions_cm.size(),
+                            mesh.asset_name + "/" + sec.slot_name + " indices in range");
+                        const Vec3f geo = ComputeUnrealTriangleNormal(
+                            sec.positions_cm[i0],
+                            sec.positions_cm[i1],
+                            sec.positions_cm[i2]);
+                        for (std::uint32_t idx : {i0, i1, i2}) {
+                            const Vec3f& vn = sec.normals[idx];
+                            const float dot = geo.x * vn.x + geo.y * vn.y + geo.z * vn.z;
+                            ctx.Check(
+                                dot > 0.999f,
+                                mesh.asset_name + "/" + sec.slot_name + " vertex normal matches geometric normal");
+                        }
+                        ++total_tris_checked;
+                    }
+                }
+            }
+
+            ctx.CheckEq(
+                total_tris_checked,
+                expected.at("counts").at("triangles").get<std::size_t>(),
+                "two_sided.skp all 18 triangles checked for winding and normal preservation");
+            ctx.CheckEq(
+                total_back_tris_checked,
+                expected.at("counts").at("back_triangles").get<std::size_t>(),
+                "two_sided.skp all 8 back_triangles accounted for");
+
+            struct ExpectedSectionSpec {
+                const char* slot_name;
+                const char* parent_material;
+                bool double_sided;
+                std::size_t triangles;
+                std::size_t back_triangles;
+                bool unpainted_back;
+                float expected_normal_y;
+            };
+
+            auto check_panel = [&](const char* mesh_asset,
+                                   const std::vector<ExpectedSectionSpec>& specs) {
+                const auto it = meshes_by_asset.find(mesh_asset);
+                ctx.Check(it != meshes_by_asset.end(), std::string("two_sided has mesh ") + mesh_asset);
+                if (it == meshes_by_asset.end()) {
+                    return;
+                }
+                const PlannedMesh& mesh = *it->second;
+                ctx.CheckEq(mesh.sections.size(), specs.size(), std::string(mesh_asset) + " section count");
+                for (std::size_t s = 0; s < std::min(mesh.sections.size(), specs.size()); ++s) {
+                    const PlannedSection& sec = mesh.sections[s];
+                    const ExpectedSectionSpec& spec = specs[s];
+                    const std::string label = std::string(mesh_asset) + "/" + spec.slot_name;
+
+                    ctx.CheckEq(sec.slot_name, std::string(spec.slot_name), label + " slot_name");
+                    ctx.Check(sec.material_index < plan.materials.size(), label + " material_index in range");
+                    if (sec.material_index < plan.materials.size()) {
+                        const PlannedMaterial& mat = plan.materials[sec.material_index];
+                        ctx.CheckEq(mat.asset_name, std::string(spec.slot_name), label + " material asset_name");
+                        ctx.CheckEq(mat.double_sided, spec.double_sided, label + " double_sided");
+                        ctx.CheckEq(
+                            std::string(SelectParentMaterialAssetName(mat.alpha_mode, mat.double_sided)),
+                            std::string(spec.parent_material),
+                            label + " parent material");
+                    }
+
+                    ctx.CheckEq(sec.indices.size() / 3, spec.triangles, label + " triangle count");
+                    ctx.CheckEq(sec.back_triangle_count, spec.back_triangles, label + " back_triangle_count");
+                    ctx.CheckEq(sec.unpainted_back, spec.unpainted_back, label + " unpainted_back");
+
+                    for (std::size_t t = 0; t < sec.indices.size() / 3; ++t) {
+                        const Vec3f geo = ComputeUnrealTriangleNormal(
+                            sec.positions_cm[sec.indices[t * 3 + 0]],
+                            sec.positions_cm[sec.indices[t * 3 + 1]],
+                            sec.positions_cm[sec.indices[t * 3 + 2]]);
+                        ctx.CheckNear(geo.x, 0.0, 1e-4, label + " geo.x");
+                        ctx.CheckNear(geo.y, spec.expected_normal_y, 1e-4, label + " geo.y");
+                        ctx.CheckNear(geo.z, 0.0, 1e-4, label + " geo.z");
+                    }
+                    for (const Vec3f& vn : sec.normals) {
+                        ctx.CheckNear(vn.x, 0.0, 1e-4, label + " vertex normal.x");
+                        ctx.CheckNear(vn.y, spec.expected_normal_y, 1e-4, label + " vertex normal.y");
+                        ctx.CheckNear(vn.z, 0.0, 1e-4, label + " vertex normal.z");
+                    }
+                }
+            };
+
+            // Group0_1 ("Front red back blue"): coplanar front (+Y) and back (-Y) sections, both one-sided.
+            check_panel("Group0_1", {
+                {"Back_blue", "M_OpenSKP_Opaque", false, 2, 2, false, -1.0f},
+                {"Front_red", "M_OpenSKP_Opaque", false, 2, 0, false, +1.0f},
+            });
+            // Group1_1 ("Same on both sides"): single Two Sided section, no extra back triangles.
+            check_panel("Group1_1", {
+                {"Both_green", "M_OpenSKP_Opaque_TwoSided", true, 2, 0, false, +1.0f},
+            });
+            // Group2_1 ("Front only"): front Front_yellow (+Y), unpainted back Default (-Y).
+            check_panel("Group2_1", {
+                {"Default", "M_OpenSKP_Opaque", false, 2, 2, false, -1.0f},
+                {"Front_yellow", "M_OpenSKP_Opaque", false, 2, 0, false, +1.0f},
+            });
+            // Group3_1 ("Back only"): unpainted front Default_2 (+Y), painted back Back_purple (-Y).
+            check_panel("Group3_1", {
+                {"Back_purple", "M_OpenSKP_Opaque", false, 2, 2, false, -1.0f},
+                {"Default_2", "M_OpenSKP_Opaque", false, 2, 0, false, +1.0f},
+            });
+            // Group4_1 ("Unpainted"): style front Default_2 (+Y), style back Default (-Y, unpainted_back == true).
+            check_panel("Group4_1", {
+                {"Default", "M_OpenSKP_Opaque", false, 2, 2, true, -1.0f},
+                {"Default_2", "M_OpenSKP_Opaque", false, 2, 0, false, +1.0f},
+            });
+        }
+    }
+
+    // 2. unpainted.skp: verify all 90 triangles (including 28 back_triangles and 26 unpainted_back
+    // triangles across root loose geometry, Crate, Group1_1, and Group2_1 open sheet) preserve winding.
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "unpainted.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "unpainted.json";
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            return;
+        }
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "unpainted.skp loaded for front/back test");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            std::size_t inspected = 0;
+            std::size_t aligned = 0;
+            std::size_t unpainted_back_tris = 0;
+
+            for (const PlannedMesh& mesh : plan.meshes) {
+                for (const PlannedSection& sec : mesh.sections) {
+                    if (sec.unpainted_back) {
+                        unpainted_back_tris += sec.back_triangle_count;
+                    }
+                    const std::size_t tri_count = sec.indices.size() / 3;
+                    for (std::size_t t = 0; t < tri_count; ++t) {
+                        const std::uint32_t i0 = sec.indices[t * 3 + 0];
+                        const std::uint32_t i1 = sec.indices[t * 3 + 1];
+                        const std::uint32_t i2 = sec.indices[t * 3 + 2];
+                        const Vec3f geo = ComputeUnrealTriangleNormal(
+                            sec.positions_cm[i0],
+                            sec.positions_cm[i1],
+                            sec.positions_cm[i2]);
+                        const float sx = sec.normals[i0].x + sec.normals[i1].x + sec.normals[i2].x;
+                        const float sy = sec.normals[i0].y + sec.normals[i1].y + sec.normals[i2].y;
+                        const float sz = sec.normals[i0].z + sec.normals[i1].z + sec.normals[i2].z;
+                        const float slen = std::sqrt(sx * sx + sy * sy + sz * sz);
+                        ctx.Check(slen > 1e-6f, mesh.asset_name + " non-zero average vertex normal");
+                        if (slen > 1e-6f && (geo.x * sx + geo.y * sy + geo.z * sz) / slen > 0.5f) {
+                            ++aligned;
+                        }
+                        ++inspected;
+                    }
+                }
+            }
+
+            ctx.CheckEq(
+                inspected,
+                expected.at("counts").at("triangles").get<std::size_t>(),
+                "unpainted.skp all 90 triangles inspected");
+            ctx.CheckEq(
+                aligned,
+                expected.at("counts").at("triangles").get<std::size_t>(),
+                "unpainted.skp all 90 front and back triangles agree with library normals");
+            ctx.CheckEq(
+                unpainted_back_tris,
+                std::size_t{26},
+                "unpainted.skp imports all 26 unpainted_back triangles (12 root + 12 Crate + 2 Open sheet)");
+        }
+    }
+
+    // 3. Synthetic mesh where OpenSKP emits both an unpainted_back == false primitive (back of a
+    // front-painted face) and an unpainted_back == true primitive (back of a completely unpainted
+    // face) referencing the same Default material alongside Default_2: all sections keep distinct
+    // A-to-Z slot_names while binding to the right PlannedMaterial index.
+    {
+        openskp::InstancedScene mixed_scene;
+
+        openskp::GltfMaterial mat_back_default;
+        mat_back_default.name = "";
+        mat_back_default.pbr_metallic_roughness.base_color_factor = {0.64, 0.70, 0.73, 1.0};
+        mat_back_default.double_sided = false;
+
+        openskp::GltfMaterial mat_front_default;
+        mat_front_default.name = "";
+        mat_front_default.pbr_metallic_roughness.base_color_factor = {1.0, 1.0, 1.0, 1.0};
+        mat_front_default.double_sided = false;
+
+        openskp::GltfMaterial mat_front_red;
+        mat_front_red.name = "Front red";
+        mat_front_red.pbr_metallic_roughness.base_color_factor = {0.8, 0.2, 0.2, 1.0};
+        mat_front_red.double_sided = false;
+
+        mixed_scene.gltf_materials = {mat_back_default, mat_front_default, mat_front_red};
+
+        auto make_prim = [](std::size_t mat_idx, bool is_back, bool is_unpainted_back) {
+            openskp::LocalPrimitive p;
+            p.positions = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f};
+            const float nz = is_back ? 1.0f : -1.0f;
+            p.normals = {0.0f, 0.0f, nz, 0.0f, 0.0f, nz, 0.0f, 0.0f, nz};
+            p.uvs = {0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f};
+            p.indices = is_back ? std::vector<std::uint32_t>{0, 2, 1}
+                                : std::vector<std::uint32_t>{0, 1, 2};
+            p.material_index = mat_idx;
+            p.unpainted_back = is_unpainted_back;
+            if (is_back) {
+                p.back_triangles = {0};
+            }
+            return p;
+        };
+
+        openskp::InstancedMeshResource res;
+        res.id = "mesh_mixed";
+        res.definition_id = openskp::EntityId{1};
+        res.definition_name = "MixedWall";
+        // Put unpainted_back == true before unpainted_back == false to verify deterministic ordering.
+        res.primitives = {
+            make_prim(0, /*is_back=*/true, /*is_unpainted_back=*/true),
+            make_prim(2, /*is_back=*/false, /*is_unpainted_back=*/false),
+            make_prim(0, /*is_back=*/true, /*is_unpainted_back=*/false),
+            make_prim(1, /*is_back=*/false, /*is_unpainted_back=*/false),
+        };
+        mixed_scene.mesh_resources.push_back(std::move(res));
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromScene(mixed_scene, "mixed_back");
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "mixed_back FromScene succeeded");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& plan = *loaded.plan();
+            ctx.CheckEq(plan.meshes.size(), std::size_t{1}, "mixed_back mesh count");
+            const PlannedMesh& mesh = plan.meshes[0];
+            ctx.CheckEq(mesh.sections.size(), std::size_t{3}, "mixed_back merges matching material_index into 3 sections");
+            ctx.CheckEq(mesh.triangle_count, std::size_t{4}, "mixed_back keeps all 4 triangles");
+            ctx.CheckEq(mesh.back_triangle_count, std::size_t{2}, "mixed_back keeps both back_triangles");
+
+            const std::vector<std::string> expected_slots = {
+                "Default", "Default_2", "Front_red"
+            };
+            for (std::size_t s = 0; s < std::min(mesh.sections.size(), expected_slots.size()); ++s) {
+                ctx.CheckEq(mesh.sections[s].slot_name, expected_slots[s], "mixed_back slot " + std::to_string(s));
+            }
+            if (mesh.sections.size() == 3) {
+                ctx.CheckEq(
+                    plan.materials[mesh.sections[0].material_index].asset_name,
+                    std::string("Default"),
+                    "slot Default binds to Default material");
+                ctx.CheckEq(mesh.sections[0].positions_cm.size(), std::size_t{6}, "slot Default merges 6 vertices");
+                ctx.CheckEq(mesh.sections[0].indices.size(), std::size_t{6}, "slot Default merges 2 triangles");
+                const std::vector<std::uint32_t> expected_default_indices = {0, 2, 1, 3, 5, 4};
+                ctx.Check(
+                    mesh.sections[0].indices == expected_default_indices,
+                    "slot Default offsets appended primitive indices");
+                ctx.CheckEq(mesh.sections[0].back_triangle_count, std::size_t{2}, "slot Default sums back_triangle_count");
+                ctx.Check(mesh.sections[0].unpainted_back, "slot Default records unpainted_back");
+
+                ctx.CheckEq(
+                    plan.materials[mesh.sections[1].material_index].asset_name,
+                    std::string("Default_2"),
+                    "slot Default_2 binds to Default_2 material");
+                ctx.CheckEq(mesh.sections[1].indices.size(), std::size_t{3}, "slot Default_2 has 1 triangle");
+
+                ctx.CheckEq(
+                    plan.materials[mesh.sections[2].material_index].asset_name,
+                    std::string("Front_red"),
+                    "slot Front_red binds to Front_red material");
+                ctx.CheckEq(mesh.sections[2].indices.size(), std::size_t{3}, "slot Front_red has 1 triangle");
+            }
+        }
+    }
+}
+
 void TestNestedAndMirroredPlans(const std::filesystem::path& repo_root, TestContext& ctx) {
     for (const std::string stem : {"nested_levels", "mirrored_scaled", "hidden_tags"}) {
         const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
@@ -934,6 +1249,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "material_naming_d20") {
         ran_any = true;
         TestMaterialNamingD20(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "front_and_back_faces") {
+        ran_any = true;
+        TestFrontAndBackFaces(repo_root, ctx);
     }
     if (filter == "all" || filter == "nested_and_mirrored_plans") {
         ran_any = true;
