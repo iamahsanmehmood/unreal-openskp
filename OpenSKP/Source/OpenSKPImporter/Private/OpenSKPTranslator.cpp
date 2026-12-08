@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include "Engine/StaticMesh.h"
+#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResult.h"
 #include "InterchangeResultsContainer.h"
@@ -42,7 +43,7 @@ EInterchangeTranslatorType UOpenSKPTranslator::GetTranslatorType() const
 
 EInterchangeTranslatorAssetType UOpenSKPTranslator::GetSupportedAssetTypes() const
 {
-	return EInterchangeTranslatorAssetType::Meshes;
+	return EInterchangeTranslatorAssetType::Materials | EInterchangeTranslatorAssetType::Meshes;
 }
 
 TArray<FString> UOpenSKPTranslator::GetSupportedFormats() const
@@ -111,7 +112,35 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 
 	const openskp_unreal::ImportPlan& Plan = *Loaded->plan();
 
-	// Emit one translated Static Mesh node per distinct mesh_resource in the import plan.
+	// 1. Emit one UInterchangeMaterialInstanceNode per PlannedMaterial pointing to its
+	// shipped D-15 parent material in /OpenSKP/Materials/ with linear BaseColorFactor (D-17, SPEC section 6).
+	TArray<FString> MaterialUids;
+	MaterialUids.Reserve(static_cast<int32>(Plan.materials.size()));
+
+	for (const openskp_unreal::PlannedMaterial& Mat : Plan.materials)
+	{
+		const FString MatAssetName = Utf8ToFString(Mat.asset_name);
+		UInterchangeMaterialInstanceNode* MatNode =
+			UInterchangeMaterialInstanceNode::Create(&BaseNodeContainer, MatAssetName, FStringView());
+		MatNode->SetDisplayLabel(MatAssetName);
+
+		const FString ParentAssetName = Utf8ToFString(
+			openskp_unreal::SelectParentMaterialAssetName(Mat.alpha_mode, Mat.double_sided));
+		const FString ParentObjectPath =
+			FString::Printf(TEXT("/OpenSKP/Materials/%s.%s"), *ParentAssetName, *ParentAssetName);
+		MatNode->SetCustomParent(ParentObjectPath);
+
+		const FLinearColor LinearBaseColor(
+			Mat.base_color_linear[0],
+			Mat.base_color_linear[1],
+			Mat.base_color_linear[2],
+			Mat.base_color_linear[3]);
+		MatNode->AddVectorParameterValue(TEXT("BaseColorFactor"), LinearBaseColor);
+
+		MaterialUids.Add(MatNode->GetUniqueID());
+	}
+
+	// 2. Emit one translated Static Mesh node per distinct mesh_resource in the import plan.
 	// Node UIDs derive strictly from the deterministic section-8 asset name so reimport finds them (SPEC section 10).
 	for (std::size_t MeshIdx = 0; MeshIdx < Plan.meshes.size(); ++MeshIdx)
 	{
@@ -135,6 +164,16 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 		MeshNode->SetCustomUVCount(1);
 		MeshNode->SetCustomVertexCount(static_cast<int32>(MeshPlan.vertex_count));
 		MeshNode->SetCustomPolygonCount(static_cast<int32>(MeshPlan.triangle_count));
+
+		for (const openskp_unreal::PlannedSection& Sec : MeshPlan.sections)
+		{
+			const FString SlotName = Utf8ToFString(Sec.slot_name);
+			const int32 MatIdx = static_cast<int32>(Sec.material_index);
+			if (MaterialUids.IsValidIndex(MatIdx))
+			{
+				MeshNode->SetSlotMaterialDependencyUid(SlotName, MaterialUids[MatIdx]);
+			}
+		}
 	}
 
 	return true;

@@ -42,6 +42,12 @@ enum class MaterialAlphaMode : int {
 
 OPENSKPCORE_API const char* MaterialAlphaModeToGltfString(MaterialAlphaMode mode) noexcept;
 
+// Returns the shipped D-15 parent material asset name in OpenSKP/Content/Materials/
+// for the given alpha mode and sidedness (SPEC section 6).
+OPENSKPCORE_API const char* SelectParentMaterialAssetName(
+    MaterialAlphaMode alpha_mode,
+    bool double_sided) noexcept;
+
 struct PlannedTexture {
     std::string filename;
     std::string asset_name;
@@ -160,6 +166,7 @@ private:
 };
 
 OPENSKPCORE_API float SrgbToLinearChannel(float srgb) noexcept;
+OPENSKPCORE_API float LinearToSrgbChannel(float linear) noexcept;
 
 // Owns a UTF-8 string inside OpenSKPCore so DLL callers (Unreal modules using
 // FMemory/Mimalloc) never free OpenSKPCore CRT heap buffers inline (SPEC section 3, rule 2).

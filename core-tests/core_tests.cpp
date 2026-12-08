@@ -613,6 +613,41 @@ void TestNamesAndDamagedFiles(const std::filesystem::path& repo_root, TestContex
             "SanitizeUnrealAssetNameOwned long heap string");
     }
 
+    // D-15 six parent material selection & D-17 sRGB <-> linear IEC 61966-2-1 round-trip:
+    {
+        ctx.CheckEq(
+            std::string(SelectParentMaterialAssetName(MaterialAlphaMode::Opaque, false)),
+            std::string("M_OpenSKP_Opaque"),
+            "Opaque one-sided parent");
+        ctx.CheckEq(
+            std::string(SelectParentMaterialAssetName(MaterialAlphaMode::Opaque, true)),
+            std::string("M_OpenSKP_Opaque_TwoSided"),
+            "Opaque two-sided parent");
+        ctx.CheckEq(
+            std::string(SelectParentMaterialAssetName(MaterialAlphaMode::Masked, false)),
+            std::string("M_OpenSKP_Masked"),
+            "Masked one-sided parent");
+        ctx.CheckEq(
+            std::string(SelectParentMaterialAssetName(MaterialAlphaMode::Masked, true)),
+            std::string("M_OpenSKP_Masked_TwoSided"),
+            "Masked two-sided parent");
+        ctx.CheckEq(
+            std::string(SelectParentMaterialAssetName(MaterialAlphaMode::Translucent, false)),
+            std::string("M_OpenSKP_Translucent"),
+            "Translucent one-sided parent");
+        ctx.CheckEq(
+            std::string(SelectParentMaterialAssetName(MaterialAlphaMode::Translucent, true)),
+            std::string("M_OpenSKP_Translucent_TwoSided"),
+            "Translucent two-sided parent");
+
+        for (int byte_val = 0; byte_val <= 255; ++byte_val) {
+            const float srgb = static_cast<float>(byte_val) / 255.0f;
+            const float lin = SrgbToLinearChannel(srgb);
+            const float back = LinearToSrgbChannel(lin);
+            ctx.CheckNear(back, srgb, 1e-5, "sRGB <-> linear round-trip byte " + std::to_string(byte_val));
+        }
+    }
+
     // Case-insensitive mesh/texture numbering in library order (SPEC section 8):
     {
         const std::vector<std::string> assigned =

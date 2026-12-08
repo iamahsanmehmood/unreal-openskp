@@ -525,6 +525,20 @@ const char* MaterialAlphaModeToGltfString(MaterialAlphaMode mode) noexcept {
     return "OPAQUE";
 }
 
+const char* SelectParentMaterialAssetName(
+    MaterialAlphaMode alpha_mode,
+    bool double_sided) noexcept {
+    switch (alpha_mode) {
+    case MaterialAlphaMode::Opaque:
+        return double_sided ? "M_OpenSKP_Opaque_TwoSided" : "M_OpenSKP_Opaque";
+    case MaterialAlphaMode::Masked:
+        return double_sided ? "M_OpenSKP_Masked_TwoSided" : "M_OpenSKP_Masked";
+    case MaterialAlphaMode::Translucent:
+        return double_sided ? "M_OpenSKP_Translucent_TwoSided" : "M_OpenSKP_Translucent";
+    }
+    return double_sided ? "M_OpenSKP_Opaque_TwoSided" : "M_OpenSKP_Opaque";
+}
+
 float SrgbToLinearChannel(float srgb) noexcept {
     if (!std::isfinite(srgb) || srgb <= 0.0f) {
         return 0.0f;
@@ -536,6 +550,19 @@ float SrgbToLinearChannel(float srgb) noexcept {
         return srgb / 12.92f;
     }
     return static_cast<float>(std::pow((static_cast<double>(srgb) + 0.055) / 1.055, 2.4));
+}
+
+float LinearToSrgbChannel(float linear) noexcept {
+    if (!std::isfinite(linear) || linear <= 0.0f) {
+        return 0.0f;
+    }
+    if (linear >= 1.0f) {
+        return 1.0f;
+    }
+    if (linear <= 0.0031308f) {
+        return linear * 12.92f;
+    }
+    return static_cast<float>(1.055 * std::pow(static_cast<double>(linear), 1.0 / 2.4) - 0.055);
 }
 
 std::string SanitizeUnrealAssetName(std::string_view raw_name, std::string_view fallback) {

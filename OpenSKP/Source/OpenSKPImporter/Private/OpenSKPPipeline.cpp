@@ -80,9 +80,20 @@ void UOpenSKPPipeline::ApplyFixedSettings()
 
 	if (MaterialPipeline)
 	{
-		// Material Instance creation with the six shipped parents lands in #15;
-		// in #14 Static Meshes keep their material slots with Unreal's default placeholder.
-		MaterialPipeline->bImportMaterials = false;
+		MaterialPipeline->bImportMaterials = true;
+		MaterialPipeline->bCreateNewMaterials = true;
+		MaterialPipeline->bReuseExistingMaterials = false;
+		MaterialPipeline->bIdentifyDuplicateMaterials = false;
+		MaterialPipeline->MaterialImport = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
+		MaterialPipeline->bCreateMaterialInstanceForParent = false;
+		MaterialPipeline->ParentMaterial.Reset();
+
+		MaterialPipeline->FindOrAddPropertyStates(
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, bImportMaterials)).SetPropertyLocked(true);
+		MaterialPipeline->FindOrAddPropertyStates(
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, bReuseExistingMaterials)).SetPropertyLocked(true);
+		MaterialPipeline->FindOrAddPropertyStates(
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, bIdentifyDuplicateMaterials)).SetPropertyLocked(true);
 	}
 
 	FindOrAddPropertyStates(
