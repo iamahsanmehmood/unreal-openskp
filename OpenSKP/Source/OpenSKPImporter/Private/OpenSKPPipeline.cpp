@@ -3,10 +3,13 @@
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
+#include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeSourceData.h"
+#include "InterchangeTextureFactoryNode.h"
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "OpenSKPCore/ImportPlan.h"
 
 namespace
@@ -94,6 +97,16 @@ void UOpenSKPPipeline::ApplyFixedSettings()
 			GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, bReuseExistingMaterials)).SetPropertyLocked(true);
 		MaterialPipeline->FindOrAddPropertyStates(
 			GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, bIdentifyDuplicateMaterials)).SetPropertyLocked(true);
+
+		if (MaterialPipeline->TexturePipeline)
+		{
+			MaterialPipeline->TexturePipeline->bImportTextures = true;
+			MaterialPipeline->TexturePipeline->bAllowNonPowerOfTwo = true;
+			MaterialPipeline->TexturePipeline->bDetectNormalMapTexture = false;
+
+			MaterialPipeline->TexturePipeline->FindOrAddPropertyStates(
+				GET_MEMBER_NAME_CHECKED(UInterchangeGenericTexturePipeline, bImportTextures)).SetPropertyLocked(true);
+		}
 	}
 
 	FindOrAddPropertyStates(
@@ -145,11 +158,25 @@ void UOpenSKPPipeline::ExecutePipeline(
 
 	const FString ExpectedPrefix = ModelFolder + TEXT("/");
 	InBaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>(
-		[&ModelFolder, &ExpectedPrefix](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
+		[InBaseNodeContainer, &ModelFolder, &ExpectedPrefix](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
 		{
 			if (!FactoryNode)
 			{
 				return;
+			}
+			if (UInterchangeTextureFactoryNode* TexFactoryNode = Cast<UInterchangeTextureFactoryNode>(FactoryNode))
+			{
+				FString TranslatedUid;
+				if (TexFactoryNode->GetCustomTranslatedTextureNodeUid(TranslatedUid))
+				{
+					if (const UInterchangeBaseNode* TranslatedNode = InBaseNodeContainer->GetNode(TranslatedUid))
+					{
+						UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(
+							TranslatedNode,
+							TexFactoryNode,
+							/*bAddSourceNodeName=*/false);
+					}
+				}
 			}
 			FString SubPath;
 			FactoryNode->GetCustomSubPath(SubPath);

@@ -22,6 +22,7 @@ public class OpenSKPImporter : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ImageCore",
 			"OpenSKPCore",
 			"InterchangeFactoryNodes",
 			"InterchangeMessages",

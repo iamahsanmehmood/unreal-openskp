@@ -13,6 +13,7 @@ public class OpenSKPTests : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"ImageCore",
 			"InterchangeCore",
 			"InterchangeEngine",
 			"InterchangeFactoryNodes",

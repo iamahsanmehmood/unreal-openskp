@@ -6,6 +6,8 @@
 #include "Mesh/InterchangeMeshPayload.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Texture/InterchangeTexturePayloadData.h"
+#include "Texture/InterchangeTexturePayloadInterface.h"
 
 #include "OpenSKPTranslator.generated.h"
 
@@ -13,6 +15,7 @@ class UInterchangeResultsContainer;
 
 namespace openskp_unreal
 {
+	struct ImportPlan;
 	class LoadedImportPlan;
 	struct PlannedMesh;
 }
@@ -20,12 +23,13 @@ namespace openskp_unreal
 /**
  * Interchange translator for SketchUp (.skp) files.
  * Reads .skp models exclusively through OpenSKPCore's LoadedImportPlan (D-03, D-06)
- * and supplies Static Mesh payloads without recomputing normals or flipping faces (D-09, D-10).
+ * and supplies Static Mesh and Texture2D payloads in memory (D-08, D-09, D-10).
  */
 UCLASS(BlueprintType)
 class OPENSKPIMPORTER_API UOpenSKPTranslator
 	: public UInterchangeTranslatorBase
 	, public IInterchangeMeshPayloadInterface
+	, public IInterchangeTexturePayloadInterface
 {
 	GENERATED_BODY()
 
@@ -36,6 +40,12 @@ public:
 		UInterchangeResultsContainer* ResultsContainer = nullptr,
 		const FString& SourceFilename = FString(),
 		int32* OutSkippedTriangles = nullptr);
+
+	static TOptional<UE::Interchange::FImportImage> DecodeTexturePayloadFromPlan(
+		const openskp_unreal::ImportPlan& Plan,
+		std::size_t TexIdx,
+		UInterchangeResultsContainer* ResultsContainer = nullptr,
+		const FString& SourceFilename = FString());
 
 	// UInterchangeTranslatorBase interface
 	virtual EInterchangeTranslatorType GetTranslatorType() const override;
@@ -63,6 +73,11 @@ public:
 	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(
 		const FInterchangeMeshPayLoadKey& PayLoadKey,
 		const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
+
+	// IInterchangeTexturePayloadInterface interface
+	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(
+		const FString& PayloadKey,
+		TOptional<FString>& AlternateTexturePath) const override;
 
 private:
 	TSharedPtr<openskp_unreal::LoadedImportPlan, ESPMode::ThreadSafe> EnsurePlanLoaded() const;

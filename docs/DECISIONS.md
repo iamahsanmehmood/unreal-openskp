@@ -68,7 +68,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-16 Tags and hidden things.** Layers are the closest thing Unreal has to SketchUp's tags. Importing hidden things as not visible, instead of leaving them out, loses nothing. Interchange scene nodes carry both (`AddLayerName`, `SetCustomActorVisibility`), which the spike checked.
 
-**D-17 Colours.** OpenSKP's scene gives colours as the SketchUp value divided by 255, which is sRGB (iamahsanmehmood/openskp#832). Unreal's material parameters are linear. Without the conversion every colour comes out too light. The tests compare the sRGB value, because that is what the expected numbers hold.
+**D-17 Colours.** OpenSKP's scene gives colours as the SketchUp value divided by 255, which is sRGB (iamahsanmehmood/openskp#832). Unreal's material parameters are linear. Without the conversion every colour comes out too light. For a textured material that is not colorized (`colorized` false), SketchUp stores the texture's average colour in `base_color_factor`, so `OpenSKPCore` sets the linear `BaseColorFactor` sent to Unreal to `(1, 1, 1, alpha)` (as OpenSKP's own glTF writer does); when `colorized` is true, the plugin uses the stored image bytes unbaked and keeps the converted linear colour as the factor. In all cases the plan retains the library's sRGB value, and the tests compare that sRGB value against the expected numbers.
 
 **D-18 Our own pipeline.** With Interchange's generic pipeline, a `.skp` dropped in the Content Browser came in as 99 meshes and 2,632 triangles instead of 13 and 616, because it bakes every placement into its own mesh. It also recomputes normals and can merge sections. A pipeline of our own, registered for our translator, fixes those settings for every way in (SPEC section 3).
 
@@ -89,3 +89,5 @@ When a decision changes, add a line here: date, ID, what changed, and the propos
 | 2026-12-06 | D-17, D-18, D-19 | Added from the spike's findings | #2 |
 | 2026-12-06 | D-20 | Added: `Default` for a material with no name, a fixed order for equal names | #24 |
 | 2026-12-06 | SPEC 4 | Triangle corner order: "reverse" (Proposed) → "keep as given" (Decided); 616 of 616 triangles face the right way unchanged | #2 |
+| 2026-12-07 | SPEC 6 | Texture V coordinate: Open → Decided (`1 − V`), checked on `Cedar cladding` and `Deck boards` against the reference pictures | #16 |
+| 2026-12-07 | D-17, SPEC 6 | Colour factor on textured materials: `(1, 1, 1, alpha)` when not colorized, converted linear colour when `colorized` is true (`base_color_srgb` keeps the library value) | #16 |

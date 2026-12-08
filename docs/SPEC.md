@@ -147,13 +147,13 @@ The baseline report (#1) found that Epic's Datasmith route puts the model in exa
 | --- | --- | --- |
 | A material | A Material Instance of a parent material that ships with the plugin (D-15) | Decided |
 | Colour (`base_color_factor`) | The `BaseColorFactor` parameter, converted to linear (D-17) | Decided |
-| Texture | Texture asset made from the image bytes in the file, multiplied by the colour as glTF does | Decided |
+| Texture | Texture asset made from the image bytes in the file; `BaseColorFactor` is `(1, 1, 1, alpha)` unless `colorized` is set | Decided |
 | Texture with opacity 1 | A masked parent material (clip 0.5), as OpenSKP's glTF writer does | Decided |
 | Opacity below 1 (alpha in the colour) | A translucent parent material | Decided |
 | `double_sided` | A Two Sided parent material | Decided |
 | One image used by several materials | One texture asset | Decided |
 
-**Colours (Decided, D-17).** The library's scene gives each colour as the SketchUp value divided by 255. That is sRGB, even though the field has glTF's name (iamahsanmehmood/openskp#832). Unreal's material parameters are linear, so `OpenSKPCore` converts red, green and blue with the sRGB formula (IEC 61966-2-1). Alpha is not converted. The import plan keeps both values: the linear one goes to Unreal, and the sRGB one is what the tests compare with the expected numbers (within 1/255).
+**Colours (Decided, D-17).** The library's scene gives each colour as the SketchUp value divided by 255. That is sRGB, even though the field has glTF's name (iamahsanmehmood/openskp#832). Unreal's material parameters are linear, so `OpenSKPCore` converts red, green and blue with the sRGB formula (IEC 61966-2-1). Alpha is not converted. When a material has a texture and is not colorized (`colorized` false on the scene material), `OpenSKPCore` sets `BaseColorFactor` to `(1, 1, 1, alpha)` with alpha unchanged, following OpenSKP's glTF writer (`packages/cpp/src/glb.cpp`); when a textured material is colorized (`colorized` true), the plugin uses the stored image bytes without the colour baked in, so `BaseColorFactor` keeps the colour converted to linear like an untextured material. The import plan keeps both values: `base_color_linear` is the factor sent to Unreal, and `base_color_srgb` keeps the library's sRGB value for the test comparison with the expected numbers (within 1/255).
 
 **Parent materials (Decided, D-15).** Six assets in `OpenSKP/Content/Materials/`, with no static switches:
 
@@ -170,7 +170,7 @@ Each one multiplies the texture parameter `BaseColorTexture` (a 1 × 1 white tex
 
 - Names are the SketchUp names. Section 8 has the rule for characters Unreal does not allow, for materials with no name, and for a name that appears twice.
 - Texture size in SketchUp (how big one tile is on the face) is already inside the texture coordinates. Do not scale them again.
-- **Open:** whether the texture's V coordinate must become 1 − V. The spike used no textures. The textures issue settles it first, on `Cedar cladding` and `Deck boards`, against the reference pictures.
+- The texture's V coordinate becomes `1 − V` (**Decided**). OpenSKP emits SketchUp's texture coordinates with `(0, 0)` at the bottom-left of the image (`+V` up), whereas Unreal samples `UTexture2D` from the top-left (`+V` down); checked on `Cedar cladding` and `Deck boards` against the reference pictures (#16).
 
 **Check.** 18 materials and 4 textures for the garden model. Names, colours (sRGB, within 1/255), which have a texture, and Two Sided all match the expected numbers. `Glass` uses a translucent parent.
 

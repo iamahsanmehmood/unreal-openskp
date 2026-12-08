@@ -3,14 +3,21 @@
 #include <string_view>
 
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResult.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeSourceData.h"
+#include "InterchangeTexture2DNode.h"
+#include "InterchangeTextureNode.h"
+#include "Memory/SharedBuffer.h"
 #include "MeshDescription.h"
 #include "Misc/ScopeLock.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "OpenSKPCore/ImportPlan.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
@@ -43,7 +50,9 @@ EInterchangeTranslatorType UOpenSKPTranslator::GetTranslatorType() const
 
 EInterchangeTranslatorAssetType UOpenSKPTranslator::GetSupportedAssetTypes() const
 {
-	return EInterchangeTranslatorAssetType::Materials | EInterchangeTranslatorAssetType::Meshes;
+	return EInterchangeTranslatorAssetType::Materials
+		| EInterchangeTranslatorAssetType::Meshes
+		| EInterchangeTranslatorAssetType::Textures;
 }
 
 TArray<FString> UOpenSKPTranslator::GetSupportedFormats() const
@@ -112,8 +121,44 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 
 	const openskp_unreal::ImportPlan& Plan = *Loaded->plan();
 
-	// 1. Emit one UInterchangeMaterialInstanceNode per PlannedMaterial pointing to its
-	// shipped D-15 parent material in /OpenSKP/Materials/ with linear BaseColorFactor (D-17, SPEC section 6).
+	// 1. Emit one UInterchangeTexture2DNode per deduplicated image in Plan.textures (SPEC section 6).
+	TArray<FString> TextureUids;
+	TextureUids.Reserve(static_cast<int32>(Plan.textures.size()));
+
+	for (std::size_t TexIdx = 0; TexIdx < Plan.textures.size(); ++TexIdx)
+	{
+		const openskp_unreal::PlannedTexture& TexPlan = Plan.textures[TexIdx];
+		const FString TexAssetName = Utf8ToFString(TexPlan.asset_name);
+		const FString TexUid = UInterchangeTextureNode::MakeNodeUid(TexAssetName);
+
+		UInterchangeTexture2DNode* TexNode =
+			UInterchangeTexture2DNode::Create(&BaseNodeContainer, TexUid, TexAssetName);
+		TexNode->SetDisplayLabel(TexAssetName);
+		TexNode->SetPayLoadKey(FString::FromInt(static_cast<int32>(TexIdx)));
+		TexNode->SetCustomSRGB(true);
+
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			TexNode,
+			TEXT("OpenSKP.SourceFilename"),
+			Utf8ToFString(TexPlan.filename),
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			TexNode,
+			TEXT("OpenSKP.MimeType"),
+			Utf8ToFString(TexPlan.mime_type),
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Int32(
+			TexNode,
+			TEXT("OpenSKP.SourceBytes"),
+			static_cast<int32>(TexPlan.bytes.size()),
+			FString());
+
+		TextureUids.Add(TexNode->GetUniqueID());
+	}
+
+	// 2. Emit one UInterchangeMaterialInstanceNode per PlannedMaterial pointing to its
+	// shipped D-15 parent material in /OpenSKP/Materials/ with linear BaseColorFactor (D-17, SPEC section 6)
+	// and BaseColorTexture when textured (multiplied by BaseColorFactor in the parent material).
 	TArray<FString> MaterialUids;
 	MaterialUids.Reserve(static_cast<int32>(Plan.materials.size()));
 
@@ -137,10 +182,19 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 			Mat.base_color_linear[3]);
 		MatNode->AddVectorParameterValue(TEXT("BaseColorFactor"), LinearBaseColor);
 
+		if (Mat.texture_index.has_value())
+		{
+			const int32 TexIdx = static_cast<int32>(*Mat.texture_index);
+			if (TextureUids.IsValidIndex(TexIdx))
+			{
+				MatNode->AddTextureParameterValue(TEXT("BaseColorTexture"), TextureUids[TexIdx]);
+			}
+		}
+
 		MaterialUids.Add(MatNode->GetUniqueID());
 	}
 
-	// 2. Emit one translated Static Mesh node per distinct mesh_resource in the import plan.
+	// 3. Emit one translated Static Mesh node per distinct mesh_resource in the import plan.
 	// Node UIDs derive strictly from the deterministic section-8 asset name so reimport finds them (SPEC section 10).
 	for (std::size_t MeshIdx = 0; MeshIdx < Plan.meshes.size(); ++MeshIdx)
 	{
@@ -363,4 +417,132 @@ TOptional<UE::Interchange::FMeshPayloadData> UOpenSKPTranslator::GetMeshPayloadD
 	}
 
 	return Payload;
+}
+
+TOptional<UE::Interchange::FImportImage> UOpenSKPTranslator::DecodeTexturePayloadFromPlan(
+	const openskp_unreal::ImportPlan& Plan,
+	std::size_t TexIdx,
+	UInterchangeResultsContainer* ResultsContainer,
+	const FString& SourceFilename)
+{
+	if (TexIdx >= Plan.textures.size())
+	{
+		return {};
+	}
+
+	const openskp_unreal::PlannedTexture& TexPlan = Plan.textures[TexIdx];
+	auto ReportDecodeFailure = [&]()
+	{
+		const FString TexFilename = !TexPlan.filename.empty()
+			? Utf8ToFString(TexPlan.filename)
+			: Utf8ToFString(TexPlan.asset_name);
+
+		TArray<FString> UsingMaterials;
+		for (const openskp_unreal::PlannedMaterial& Mat : Plan.materials)
+		{
+			if (Mat.texture_index.has_value() && *Mat.texture_index == TexIdx)
+			{
+				const FString AssetName = Utf8ToFString(Mat.asset_name);
+				const FString SourceName = Utf8ToFString(Mat.source_name);
+				if (!SourceName.IsEmpty() && SourceName != AssetName)
+				{
+					UsingMaterials.Add(FString::Printf(TEXT("'%s' (%s)"), *SourceName, *AssetName));
+				}
+				else
+				{
+					UsingMaterials.Add(FString::Printf(TEXT("'%s'"), *AssetName));
+				}
+			}
+		}
+
+		const FString MaterialsDesc = UsingMaterials.Num() > 0
+			? FString::Join(UsingMaterials, TEXT(", "))
+			: TEXT("(none)");
+		const FString WarningMsg = FString::Printf(
+			TEXT("Failed to decode texture '%s' used by material(s): %s."),
+			*TexFilename,
+			*MaterialsDesc);
+
+		if (ResultsContainer)
+		{
+			if (UInterchangeResultWarning_Generic* WarningResult = ResultsContainer->Add<UInterchangeResultWarning_Generic>())
+			{
+				WarningResult->SourceAssetName = SourceFilename;
+				WarningResult->DestinationAssetName = Utf8ToFString(TexPlan.asset_name);
+				WarningResult->AssetType = UTexture2D::StaticClass();
+				WarningResult->Text = FText::FromString(WarningMsg);
+			}
+		}
+		else
+		{
+			UE_LOG(LogOpenSKPTranslator, Warning, TEXT("%s"), *WarningMsg);
+		}
+	};
+
+	if (TexPlan.bytes.empty())
+	{
+		ReportDecodeFailure();
+		return {};
+	}
+
+	FImage DecodedImage;
+	if (!FImageUtils::DecompressImage(TexPlan.bytes.data(), static_cast<int64>(TexPlan.bytes.size()), DecodedImage) ||
+		DecodedImage.SizeX <= 0 || DecodedImage.SizeY <= 0)
+	{
+		ReportDecodeFailure();
+		return {};
+	}
+
+	if (DecodedImage.Format != ERawImageFormat::BGRA8 || DecodedImage.GammaSpace != EGammaSpace::sRGB)
+	{
+		DecodedImage.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+	}
+
+	UE::Interchange::FImportImage Payload;
+	Payload.Init2DWithParams(
+		DecodedImage.SizeX,
+		DecodedImage.SizeY,
+		TSF_BGRA8,
+		/*bInSRGB=*/true,
+		/*bShouldAllocateRawData=*/true);
+
+	const int64 ExpectedBytes = Payload.ComputeBufferSize();
+	if (ExpectedBytes <= 0 || DecodedImage.RawData.Num() < ExpectedBytes)
+	{
+		ReportDecodeFailure();
+		return {};
+	}
+
+	FMemory::Memcpy(Payload.RawData.GetData(), DecodedImage.RawData.GetData(), ExpectedBytes);
+	return Payload;
+}
+
+TOptional<UE::Interchange::FImportImage> UOpenSKPTranslator::GetTexturePayloadData(
+	const FString& PayloadKey,
+	TOptional<FString>& AlternateTexturePath) const
+{
+	const TSharedPtr<openskp_unreal::LoadedImportPlan, ESPMode::ThreadSafe> Loaded = EnsurePlanLoaded();
+	if (!Loaded.IsValid() || !Loaded->ok() || Loaded->plan() == nullptr)
+	{
+		return {};
+	}
+
+	int32 TexIdx = INDEX_NONE;
+	if (!LexTryParseString(TexIdx, *PayloadKey))
+	{
+		return {};
+	}
+
+	const openskp_unreal::ImportPlan& Plan = *Loaded->plan();
+	if (TexIdx < 0 || static_cast<std::size_t>(TexIdx) >= Plan.textures.size())
+	{
+		return {};
+	}
+
+	const FString SourceFilename = SourceData ? SourceData->GetFilename() : FString();
+	return DecodeTexturePayloadFromPlan(
+		Plan,
+		static_cast<std::size_t>(TexIdx),
+		Results.Get(),
+		SourceFilename);
 }

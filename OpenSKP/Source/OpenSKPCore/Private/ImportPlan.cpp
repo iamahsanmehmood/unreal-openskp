@@ -258,17 +258,30 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
             entry.rgba_255[c] = ColorFloatToByte255(pbr.base_color_factor[c]);
             entry.planned.base_color_srgb[c] = ClampUnitFloat(pbr.base_color_factor[c]);
         }
-        entry.planned.base_color_linear = {
-            SrgbToLinearChannel(entry.planned.base_color_srgb[0]),
-            SrgbToLinearChannel(entry.planned.base_color_srgb[1]),
-            SrgbToLinearChannel(entry.planned.base_color_srgb[2]),
-            entry.planned.base_color_srgb[3],
-        };
 
         if (pbr.base_color_texture.has_value() && *pbr.base_color_texture < scene.textures.size()) {
             entry.has_texture = true;
             entry.texture_filename = scene.textures[*pbr.base_color_texture].filename;
             entry.planned.texture_index = *pbr.base_color_texture;
+        }
+
+        entry.planned.colorized = src_mat.colorized;
+        if (entry.has_texture && !src_mat.colorized) {
+            // Non-colorized textured material: BaseColorFactor = (1, 1, 1, alpha), matching OpenSKP's glTF writer.
+            entry.planned.base_color_linear = {
+                1.0f,
+                1.0f,
+                1.0f,
+                entry.planned.base_color_srgb[3],
+            };
+        } else {
+            // Untextured or colorized textured material: convert RGB from sRGB to linear, keep alpha unchanged.
+            entry.planned.base_color_linear = {
+                SrgbToLinearChannel(entry.planned.base_color_srgb[0]),
+                SrgbToLinearChannel(entry.planned.base_color_srgb[1]),
+                SrgbToLinearChannel(entry.planned.base_color_srgb[2]),
+                entry.planned.base_color_srgb[3],
+            };
         }
 
         if (pbr.base_color_factor[3] < 1.0) {
@@ -403,7 +416,9 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
             sec.uvs.resize(vert_count);
             for (std::size_t v = 0; v < vert_count; ++v) {
                 if (v < uv_count) {
-                    sec.uvs[v] = Vec2f{prim.uvs[v * 2 + 0], prim.uvs[v * 2 + 1]};
+                    // OpenSKP emits SketchUp's bottom-left UV origin (+V upward); Unreal samples
+                    // UTexture2D from a top-left UV origin (+V downward) (SPEC section 6).
+                    sec.uvs[v] = Vec2f{prim.uvs[v * 2 + 0], 1.0f - prim.uvs[v * 2 + 1]};
                 }
             }
 

@@ -246,11 +246,29 @@ namespace
 				*(MatLabel + TEXT(" BaseColorFactor.A matches unconverted alpha")),
 				FMath::IsNearlyEqual(ActualLinear.A, PM.base_color_linear[3], 1e-5f));
 
-			// Convert back from Unreal's linear parameter to sRGB for direct comparison against expected JSON (D-17):
+			if (PM.texture_index.has_value() && !PM.colorized)
+			{
+				Test.TestTrue(
+					*(MatLabel + TEXT(" non-colorized textured BaseColorFactor RGB == (1, 1, 1)")),
+					FMath::IsNearlyEqual(ActualLinear.R, 1.0f, 1e-5f) &&
+					FMath::IsNearlyEqual(ActualLinear.G, 1.0f, 1e-5f) &&
+					FMath::IsNearlyEqual(ActualLinear.B, 1.0f, 1e-5f));
+			}
+
+			// For untextured and colorized textured materials, convert Unreal's linear BaseColorFactor back to sRGB;
+			// for non-colorized textured materials (where BaseColorFactor is (1, 1, 1, alpha)), compare the retained
+			// library sRGB value in PM.base_color_srgb against expected JSON (D-17, SPEC section 6).
+			const bool bFactorCarriesColour = !PM.texture_index.has_value() || PM.colorized;
 			const double ActualSrgb[4] = {
-				static_cast<double>(openskp_unreal::LinearToSrgbChannel(ActualLinear.R)),
-				static_cast<double>(openskp_unreal::LinearToSrgbChannel(ActualLinear.G)),
-				static_cast<double>(openskp_unreal::LinearToSrgbChannel(ActualLinear.B)),
+				bFactorCarriesColour
+					? static_cast<double>(openskp_unreal::LinearToSrgbChannel(ActualLinear.R))
+					: static_cast<double>(PM.base_color_srgb[0]),
+				bFactorCarriesColour
+					? static_cast<double>(openskp_unreal::LinearToSrgbChannel(ActualLinear.G))
+					: static_cast<double>(PM.base_color_srgb[1]),
+				bFactorCarriesColour
+					? static_cast<double>(openskp_unreal::LinearToSrgbChannel(ActualLinear.B))
+					: static_cast<double>(PM.base_color_srgb[2]),
 				static_cast<double>(ActualLinear.A),
 			};
 

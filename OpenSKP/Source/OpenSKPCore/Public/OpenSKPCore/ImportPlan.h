@@ -62,6 +62,7 @@ struct PlannedMaterial {
     std::array<float, 4> base_color_linear{1.0f, 1.0f, 1.0f, 1.0f};
     std::optional<std::size_t> texture_index;
     bool double_sided = false;
+    bool colorized = false;
     MaterialAlphaMode alpha_mode = MaterialAlphaMode::Opaque;
 };
 

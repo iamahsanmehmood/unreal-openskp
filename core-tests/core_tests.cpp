@@ -270,12 +270,22 @@ void VerifyPlanAgainstExpectedJson(
     constexpr double kColorTol = 1.0 / 255.0 + 1e-4;
 
     for (const PlannedMaterial& mat : plan.materials) {
-        for (std::size_t c = 0; c < 3; ++c) {
-            ctx.CheckNear(
-                mat.base_color_linear[c],
-                SrgbToLinearChannel(mat.base_color_srgb[c]),
-                1e-6,
-                prefix + "linear colour conversion on " + mat.asset_name);
+        if (mat.texture_index.has_value() && !mat.colorized) {
+            for (std::size_t c = 0; c < 3; ++c) {
+                ctx.CheckNear(
+                    mat.base_color_linear[c],
+                    1.0f,
+                    1e-6,
+                    prefix + "non-colorized textured BaseColorFactor==1 on " + mat.asset_name);
+            }
+        } else {
+            for (std::size_t c = 0; c < 3; ++c) {
+                ctx.CheckNear(
+                    mat.base_color_linear[c],
+                    SrgbToLinearChannel(mat.base_color_srgb[c]),
+                    1e-6,
+                    prefix + "linear colour conversion on " + mat.asset_name);
+            }
         }
         ctx.CheckNear(
             mat.base_color_linear[3],
@@ -739,6 +749,122 @@ void TestNamesAndDamagedFiles(const std::filesystem::path& repo_root, TestContex
             for (std::size_t i = 0; i < std::min(plan.materials.size(), expected_mat_assets.size()); ++i) {
                 ctx.CheckEq(plan.materials[i].asset_name, expected_mat_assets[i], "case_test material name");
             }
+
+            // SPEC section 6: V becomes 1 - V while U is kept unscaled.
+            // Input prim.uvs was {(0, 0), (1, 0), (0, 1)} -> expected {(0, 1), (1, 1), (0, 0)}.
+            ctx.CheckEq(plan.meshes[0].sections.size(), std::size_t{1}, "case_test mesh 0 section count");
+            if (!plan.meshes[0].sections.empty()) {
+                const auto& uvs = plan.meshes[0].sections[0].uvs;
+                ctx.CheckEq(uvs.size(), std::size_t{3}, "case_test mesh 0 uv count");
+                if (uvs.size() == 3) {
+                    ctx.CheckNear(uvs[0].x, 0.0f, 1e-6, "uv[0].u unchanged");
+                    ctx.CheckNear(uvs[0].y, 1.0f, 1e-6, "uv[0].v = 1 - 0 = 1");
+                    ctx.CheckNear(uvs[1].x, 1.0f, 1e-6, "uv[1].u unchanged");
+                    ctx.CheckNear(uvs[1].y, 1.0f, 1e-6, "uv[1].v = 1 - 0 = 1");
+                    ctx.CheckNear(uvs[2].x, 0.0f, 1e-6, "uv[2].u unchanged");
+                    ctx.CheckNear(uvs[2].y, 0.0f, 1e-6, "uv[2].v = 1 - 1 = 0");
+                }
+            }
+        }
+    }
+
+    // Shared texture across multiple materials + tiled UVs (> 1 and < 0) preserve U and convert V -> 1 - V:
+    {
+        openskp::InstancedScene shared_tex_scene;
+        openskp::SceneTexture shared_tex;
+        shared_tex.filename = "textures/brick wall.png";
+        shared_tex.mime_type = "image/png";
+        shared_tex.data = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        shared_tex_scene.textures.push_back(shared_tex);
+
+        openskp::GltfMaterial mat_warm;
+        mat_warm.name = "Warm brick";
+        mat_warm.colorized = false;
+        mat_warm.pbr_metallic_roughness.base_color_factor = {0.9, 0.7, 0.6, 1.0};
+        mat_warm.pbr_metallic_roughness.base_color_texture = std::size_t{0};
+
+        openskp::GltfMaterial mat_cool;
+        mat_cool.name = "Cool brick";
+        mat_cool.colorized = true;
+        mat_cool.pbr_metallic_roughness.base_color_factor = {0.6, 0.7, 0.8, 0.75};
+        mat_cool.pbr_metallic_roughness.base_color_texture = std::size_t{0};
+
+        openskp::GltfMaterial mat_translucent_tex;
+        mat_translucent_tex.name = "Frosted glass";
+        mat_translucent_tex.colorized = false;
+        mat_translucent_tex.pbr_metallic_roughness.base_color_factor = {0.5, 0.6, 0.7, 0.4};
+        mat_translucent_tex.pbr_metallic_roughness.base_color_texture = std::size_t{0};
+
+        openskp::GltfMaterial mat_plain;
+        mat_plain.name = "Plain paint";
+        mat_plain.colorized = false;
+        mat_plain.pbr_metallic_roughness.base_color_factor = {0.5, 0.4, 0.3, 0.65};
+
+        shared_tex_scene.gltf_materials = {mat_warm, mat_cool, mat_translucent_tex, mat_plain};
+
+        openskp::InstancedMeshResource wall_res;
+        wall_res.id = "mesh_wall";
+        wall_res.definition_id = openskp::EntityId{1};
+        wall_res.definition_name = "Wall";
+        openskp::LocalPrimitive prim;
+        prim.positions = {0.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 2.0f, 3.0f, 0.0f};
+        prim.normals = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+        prim.uvs = {-2.5f, -1.25f, 4.5f, 0.0f, 4.5f, 2.75f};
+        prim.indices = {0, 1, 2};
+        prim.material_index = 0;
+        wall_res.primitives.push_back(std::move(prim));
+        shared_tex_scene.mesh_resources.push_back(std::move(wall_res));
+
+        const LoadedImportPlan shared_loaded = LoadedImportPlan::FromScene(shared_tex_scene, "shared_tex");
+        ctx.Check(shared_loaded.ok() && shared_loaded.plan() != nullptr, "shared_tex FromScene succeeded");
+        if (shared_loaded.ok() && shared_loaded.plan() != nullptr) {
+            const ImportPlan& plan = *shared_loaded.plan();
+            ctx.CheckEq(plan.textures.size(), std::size_t{1}, "one PlannedTexture shared by textured materials");
+            ctx.CheckEq(plan.textures[0].asset_name, std::string("brick_wall"), "sanitized texture stem");
+            ctx.CheckEq(plan.textures[0].bytes.size(), std::size_t{8}, "texture bytes preserved");
+            ctx.CheckEq(plan.materials.size(), std::size_t{4}, "four materials in plan");
+
+            for (const PlannedMaterial& pm : plan.materials) {
+                if (pm.asset_name == "Warm_brick") {
+                    ctx.Check(pm.texture_index.has_value() && *pm.texture_index == 0, "Warm_brick references texture 0");
+                    ctx.Check(!pm.colorized, "Warm_brick is not colorized");
+                    ctx.Check(pm.alpha_mode == MaterialAlphaMode::Masked, "opaque-factor textured material uses Masked");
+                    ctx.CheckNear(pm.base_color_srgb[0], 0.9f, 1e-6, "Warm_brick keeps library sRGB R");
+                    ctx.CheckNear(pm.base_color_linear[0], 1.0f, 1e-6, "Warm_brick non-colorized linear R == 1");
+                    ctx.CheckNear(pm.base_color_linear[1], 1.0f, 1e-6, "Warm_brick non-colorized linear G == 1");
+                    ctx.CheckNear(pm.base_color_linear[2], 1.0f, 1e-6, "Warm_brick non-colorized linear B == 1");
+                    ctx.CheckNear(pm.base_color_linear[3], 1.0f, 1e-6, "Warm_brick non-colorized alpha == 1");
+                } else if (pm.asset_name == "Cool_brick") {
+                    ctx.Check(pm.texture_index.has_value() && *pm.texture_index == 0, "Cool_brick references texture 0");
+                    ctx.Check(pm.colorized, "Cool_brick is colorized");
+                    ctx.Check(pm.alpha_mode == MaterialAlphaMode::Translucent, "alpha < 1 textured material uses Translucent");
+                    ctx.CheckNear(pm.base_color_srgb[0], 0.6f, 1e-6, "Cool_brick keeps library sRGB R");
+                    ctx.CheckNear(pm.base_color_linear[0], SrgbToLinearChannel(0.6f), 1e-6, "Cool_brick colorized linear R");
+                    ctx.CheckNear(pm.base_color_linear[1], SrgbToLinearChannel(0.7f), 1e-6, "Cool_brick colorized linear G");
+                    ctx.CheckNear(pm.base_color_linear[2], SrgbToLinearChannel(0.8f), 1e-6, "Cool_brick colorized linear B");
+                    ctx.CheckNear(pm.base_color_linear[3], 0.75f, 1e-6, "Cool_brick colorized alpha preserved");
+                } else if (pm.asset_name == "Frosted_glass") {
+                    ctx.Check(!pm.colorized, "Frosted_glass is not colorized");
+                    ctx.CheckNear(pm.base_color_srgb[0], 0.5f, 1e-6, "Frosted_glass keeps library sRGB R");
+                    ctx.CheckNear(pm.base_color_linear[0], 1.0f, 1e-6, "Frosted_glass non-colorized linear R == 1");
+                    ctx.CheckNear(pm.base_color_linear[1], 1.0f, 1e-6, "Frosted_glass non-colorized linear G == 1");
+                    ctx.CheckNear(pm.base_color_linear[2], 1.0f, 1e-6, "Frosted_glass non-colorized linear B == 1");
+                    ctx.CheckNear(pm.base_color_linear[3], 0.4f, 1e-6, "Frosted_glass non-colorized alpha == 0.4");
+                } else if (pm.asset_name == "Plain_paint") {
+                    ctx.Check(!pm.texture_index.has_value(), "Plain_paint is untextured");
+                    ctx.CheckNear(pm.base_color_linear[0], SrgbToLinearChannel(0.5f), 1e-6, "Plain_paint untextured linear R");
+                    ctx.CheckNear(pm.base_color_linear[1], SrgbToLinearChannel(0.4f), 1e-6, "Plain_paint untextured linear G");
+                    ctx.CheckNear(pm.base_color_linear[2], SrgbToLinearChannel(0.3f), 1e-6, "Plain_paint untextured linear B");
+                    ctx.CheckNear(pm.base_color_linear[3], 0.65f, 1e-6, "Plain_paint untextured alpha == 0.65");
+                }
+            }
+            const auto& uvs = plan.meshes[0].sections[0].uvs;
+            ctx.CheckNear(uvs[0].x, -2.5f, 1e-6, "tiled uv[0].u unscaled");
+            ctx.CheckNear(uvs[0].y, 2.25f, 1e-6, "tiled uv[0].v = 1 - (-1.25) = 2.25");
+            ctx.CheckNear(uvs[1].x, 4.5f, 1e-6, "tiled uv[1].u unscaled");
+            ctx.CheckNear(uvs[1].y, 1.0f, 1e-6, "tiled uv[1].v = 1 - 0 = 1");
+            ctx.CheckNear(uvs[2].x, 4.5f, 1e-6, "tiled uv[2].u unscaled");
+            ctx.CheckNear(uvs[2].y, -1.75f, 1e-6, "tiled uv[2].v = 1 - 2.75 = -1.75");
         }
     }
 
