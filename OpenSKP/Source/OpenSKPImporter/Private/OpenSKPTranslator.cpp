@@ -10,6 +10,7 @@
 #include "InterchangeMeshNode.h"
 #include "InterchangeResult.h"
 #include "InterchangeResultsContainer.h"
+#include "InterchangeSceneNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureNode.h"
@@ -21,6 +22,7 @@
 #include "OpenSKPCore/ImportPlan.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
+#include "Templates/Function.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOpenSKPTranslator, Log, All);
 
@@ -39,6 +41,19 @@ namespace
 			Pos.x == 0.0f ? 0.0f : Pos.x,
 			Pos.y == 0.0f ? 0.0f : Pos.y,
 			Pos.z == 0.0f ? 0.0f : Pos.z);
+	}
+
+	FTransform Matrix16ToFTransform(const std::array<double, 16>& Mat)
+	{
+		FMatrix UnrealMat;
+		for (int32 r = 0; r < 4; ++r)
+		{
+			for (int32 c = 0; c < 4; ++c)
+			{
+				UnrealMat.M[r][c] = Mat[r * 4 + c];
+			}
+		}
+		return FTransform(UnrealMat);
 	}
 }
 
@@ -137,10 +152,16 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 		TexNode->SetPayLoadKey(FString::FromInt(static_cast<int32>(TexIdx)));
 		TexNode->SetCustomSRGB(true);
 
+		const FString SourceFilename = Utf8ToFString(TexPlan.filename);
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			TexNode,
+			SketchUpNameAttributeKey,
+			SourceFilename,
+			FString());
 		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
 			TexNode,
 			TEXT("OpenSKP.SourceFilename"),
-			Utf8ToFString(TexPlan.filename),
+			SourceFilename,
 			FString());
 		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
 			TexNode,
@@ -191,11 +212,23 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 			}
 		}
 
+		// SPEC section 8: store the original SketchUp material name (empty string when unnamed).
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			MatNode,
+			SketchUpNameAttributeKey,
+			Utf8ToFString(Mat.source_name),
+			FString());
+
 		MaterialUids.Add(MatNode->GetUniqueID());
 	}
 
 	// 3. Emit one translated Static Mesh node per distinct mesh_resource in the import plan.
 	// Node UIDs derive strictly from the deterministic section-8 asset name so reimport finds them (SPEC section 10).
+	TArray<FString> MeshUids;
+	TArray<UInterchangeMeshNode*> MeshNodes;
+	MeshUids.Reserve(static_cast<int32>(Plan.meshes.size()));
+	MeshNodes.Reserve(static_cast<int32>(Plan.meshes.size()));
+
 	for (std::size_t MeshIdx = 0; MeshIdx < Plan.meshes.size(); ++MeshIdx)
 	{
 		const openskp_unreal::PlannedMesh& MeshPlan = Plan.meshes[MeshIdx];
@@ -219,6 +252,19 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 		MeshNode->SetCustomVertexCount(static_cast<int32>(MeshPlan.vertex_count));
 		MeshNode->SetCustomPolygonCount(static_cast<int32>(MeshPlan.triangle_count));
 
+		const FString OriginalMeshName = Utf8ToFString(
+			MeshPlan.is_root_loose_geometry ? Plan.model_name : MeshPlan.definition_name);
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			MeshNode,
+			SketchUpNameAttributeKey,
+			OriginalMeshName,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			MeshNode,
+			SketchUpDefinitionAttributeKey,
+			Utf8ToFString(MeshPlan.definition_name),
+			FString());
+
 		for (const openskp_unreal::PlannedSection& Sec : MeshPlan.sections)
 		{
 			const FString SlotName = Utf8ToFString(Sec.slot_name);
@@ -228,7 +274,71 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 				MeshNode->SetSlotMaterialDependencyUid(SlotName, MaterialUids[MatIdx]);
 			}
 		}
+
+		MeshUids.Add(MeshUid);
+		MeshNodes.Add(MeshNode);
 	}
+
+	// 4. Emit the scene hierarchy (one root actor named after the file, child actors under
+	// their parents at each node's transform, empty actors for nodes without geometry, and
+	// unchanged SketchUp names as labels + user-defined attributes; SPEC sections 1, 4, 8).
+	TFunction<void(const openskp_unreal::PlannedNode&, const FString&, bool)> EmitSceneNode =
+		[&](const openskp_unreal::PlannedNode& NodePlan, const FString& ParentUid, bool bIsRoot)
+	{
+		const FString SceneUid = FString::Printf(TEXT("\\Scene\\%s"), *Utf8ToFString(NodePlan.uid));
+		const FString DisplayLabel = Utf8ToFString(NodePlan.actor_label);
+
+		UInterchangeSceneNode* SceneNode = NewObject<UInterchangeSceneNode>(&BaseNodeContainer);
+		SceneNode->InitializeNode(SceneUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene);
+		SceneNode->SetDisplayLabel(DisplayLabel);
+		BaseNodeContainer.AddNode(SceneNode);
+
+		if (!ParentUid.IsEmpty())
+		{
+			BaseNodeContainer.SetNodeParentUid(SceneUid, ParentUid);
+		}
+		if (bIsRoot)
+		{
+			SceneNode->SetCustomIsSceneRoot(true);
+		}
+
+		const FTransform LocalTransform = Matrix16ToFTransform(NodePlan.local_matrix_ue);
+		SceneNode->SetCustomLocalTransform(&BaseNodeContainer, LocalTransform);
+
+		if (NodePlan.mesh_index.has_value())
+		{
+			const int32 MeshIdx = static_cast<int32>(*NodePlan.mesh_index);
+			if (MeshUids.IsValidIndex(MeshIdx))
+			{
+				SceneNode->SetCustomAssetInstanceUid(MeshUids[MeshIdx]);
+				MeshNodes[MeshIdx]->SetSceneInstanceUid(SceneUid);
+			}
+		}
+
+		const FString OriginalNodeName = Utf8ToFString(bIsRoot ? Plan.model_name : NodePlan.source_name);
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			SceneNode,
+			SketchUpNameAttributeKey,
+			OriginalNodeName,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			SceneNode,
+			SketchUpDefinitionAttributeKey,
+			Utf8ToFString(NodePlan.definition_name),
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Boolean(
+			SceneNode,
+			SketchUpNameIsGeneratedAttributeKey,
+			NodePlan.name_is_generated,
+			FString());
+
+		for (const openskp_unreal::PlannedNode& Child : NodePlan.children)
+		{
+			EmitSceneNode(Child, SceneUid, false);
+		}
+	};
+
+	EmitSceneNode(Plan.root_node, FString(), true);
 
 	return true;
 }

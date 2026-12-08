@@ -17,6 +17,7 @@ public class OpenSKPTests : ModuleRules
 			"InterchangeCore",
 			"InterchangeEngine",
 			"InterchangeFactoryNodes",
+			"InterchangeImport",
 			"InterchangeNodes",
 			"InterchangePipelines",
 			"Json",

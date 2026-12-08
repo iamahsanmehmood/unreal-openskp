@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericScenesPipeline.h"
 
 #include "OpenSKPPipeline.generated.h"
 
@@ -30,4 +31,38 @@ protected:
 		UInterchangeBaseNodeContainer* InBaseNodeContainer,
 		const TArray<UInterchangeSourceData*>& InSourceDatas,
 		const FString& ContentBasePath) override;
+
+	virtual void ExecutePostImportPipeline(
+		const UInterchangeBaseNodeContainer* InBaseNodeContainer,
+		const FString& NodeKey,
+		UObject* CreatedAsset,
+		bool bIsAReimport) override;
+};
+
+/**
+ * Dedicated Interchange level pipeline for SketchUp (.skp) scene imports (Import Into Level).
+ * Spawns level actors under one root actor and restores exact SketchUp names (spaces and
+ * repeated sibling labels kept unchanged; SPEC section 8) on AActor::GetActorLabel().
+ */
+UCLASS(BlueprintType, editinlinenew)
+class OPENSKPIMPORTER_API UOpenSKPLevelPipeline : public UInterchangeGenericLevelPipeline
+{
+	GENERATED_BODY()
+
+public:
+	UOpenSKPLevelPipeline();
+
+	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
+
+protected:
+	virtual void ExecutePipeline(
+		UInterchangeBaseNodeContainer* InBaseNodeContainer,
+		const TArray<UInterchangeSourceData*>& InSourceDatas,
+		const FString& ContentBasePath) override;
+
+	virtual void ExecutePostImportPipeline(
+		const UInterchangeBaseNodeContainer* InBaseNodeContainer,
+		const FString& NodeKey,
+		UObject* CreatedAsset,
+		bool bIsAReimport) override;
 };

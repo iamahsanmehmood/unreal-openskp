@@ -34,6 +34,10 @@ class OPENSKPIMPORTER_API UOpenSKPTranslator
 	GENERATED_BODY()
 
 public:
+	static constexpr const TCHAR* SketchUpNameAttributeKey = TEXT("OpenSKP.SketchUpName");
+	static constexpr const TCHAR* SketchUpDefinitionAttributeKey = TEXT("OpenSKP.SketchUpDefinition");
+	static constexpr const TCHAR* SketchUpNameIsGeneratedAttributeKey = TEXT("OpenSKP.NameIsGenerated");
+
 	static void PopulateMeshDescriptionFromPlannedMesh(
 		const openskp_unreal::PlannedMesh& MeshPlan,
 		FMeshDescription& OutMeshDescription,

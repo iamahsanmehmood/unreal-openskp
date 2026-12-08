@@ -908,6 +908,40 @@ void TestFrontAndBackFaces(const std::filesystem::path& repo_root, TestContext& 
     }
 }
 
+std::array<double, 16> MultiplyRowMatrices4x4(
+    const std::array<double, 16>& local_m,
+    const std::array<double, 16>& parent_m) {
+    std::array<double, 16> out{};
+    for (std::size_t r = 0; r < 4; ++r) {
+        for (std::size_t c = 0; c < 4; ++c) {
+            double sum = 0.0;
+            for (std::size_t k = 0; k < 4; ++k) {
+                sum += local_m[r * 4 + k] * parent_m[k * 4 + c];
+            }
+            out[r * 4 + c] = sum;
+        }
+    }
+    return out;
+}
+
+double Determinant3x3(const std::array<double, 16>& m) {
+    const double a00 = m[0], a01 = m[1], a02 = m[2];
+    const double a10 = m[4], a11 = m[5], a12 = m[6];
+    const double a20 = m[8], a21 = m[9], a22 = m[10];
+    return a00 * (a11 * a22 - a12 * a21)
+         - a01 * (a10 * a22 - a12 * a20)
+         + a02 * (a10 * a21 - a11 * a20);
+}
+
+const PlannedNode* FindDirectChildByLabel(const PlannedNode& parent, std::string_view label) {
+    for (const PlannedNode& child : parent.children) {
+        if (child.actor_label == label) {
+            return &child;
+        }
+    }
+    return nullptr;
+}
+
 void TestNestedAndMirroredPlans(const std::filesystem::path& repo_root, TestContext& ctx) {
     for (const std::string stem : {"nested_levels", "mirrored_scaled", "hidden_tags"}) {
         const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
@@ -919,7 +953,150 @@ void TestNestedAndMirroredPlans(const std::filesystem::path& repo_root, TestCont
         const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
         ctx.Check(loaded.ok() && loaded.plan() != nullptr, stem + ".skp loaded");
         if (loaded.ok() && loaded.plan() != nullptr) {
-            VerifyPlanAgainstExpectedJson(stem, *loaded.plan(), expected, ctx);
+            const ImportPlan& plan = *loaded.plan();
+            VerifyPlanAgainstExpectedJson(stem, plan, expected, ctx);
+
+            if (stem == "nested_levels") {
+                // Root node has loose geometry (mesh_5 -> "nested_levels") and two 3-level deep Floor branches.
+                ctx.CheckEq(plan.root_node.actor_label, std::string("nested_levels"), "nested_levels root actor_label");
+                ctx.Check(plan.root_node.mesh_index.has_value(), "nested_levels root node carries loose geometry mesh");
+                if (plan.root_node.mesh_index.has_value() && *plan.root_node.mesh_index < plan.meshes.size()) {
+                    const PlannedMesh& root_mesh = plan.meshes[*plan.root_node.mesh_index];
+                    ctx.Check(root_mesh.is_root_loose_geometry, "nested_levels root mesh marked is_root_loose_geometry");
+                    ctx.CheckEq(root_mesh.asset_name, std::string("nested_levels"), "nested_levels root mesh named after file");
+                }
+
+                const PlannedNode* ground = FindDirectChildByLabel(plan.root_node, "Ground floor");
+                const PlannedNode* upper = FindDirectChildByLabel(plan.root_node, "Upper floor");
+                ctx.Check(ground != nullptr && upper != nullptr, "nested_levels has Ground floor and Upper floor");
+                if (ground && upper) {
+                    ctx.CheckNear(ground->local_matrix_ue[14], 0.0, 1e-4, "Ground floor Tz == 0 cm");
+                    ctx.CheckNear(upper->local_matrix_ue[14], 130.0 * 2.54, 1e-3, "Upper floor Tz == 330.2 cm");
+
+                    const PlannedNode* room_east = FindDirectChildByLabel(*upper, "Room east");
+                    ctx.Check(room_east != nullptr, "Upper floor has Room east");
+                    if (room_east) {
+                        const auto world_room_east = MultiplyRowMatrices4x4(
+                            room_east->local_matrix_ue,
+                            MultiplyRowMatrices4x4(upper->local_matrix_ue, plan.root_node.local_matrix_ue));
+                        ctx.CheckNear(Determinant3x3(world_room_east), 1.0, 1e-5, "Room east (rot_z 180) det == +1");
+                        ctx.CheckNear(world_room_east[0], -1.0, 1e-5, "Room east Row0.X == -1");
+                        ctx.CheckNear(world_room_east[5], -1.0, 1e-5, "Room east Row1.Y == -1");
+                        ctx.CheckNear(world_room_east[14], 130.0 * 2.54, 1e-3, "Room east world Tz == 330.2 cm");
+                    }
+                }
+            } else if (stem == "mirrored_scaled") {
+                // Root has no geometry; Pair and Pair mirrored are empty container nodes; 10 L_block placements
+                // share mesh_0 while Mirrored group uses mesh_1 (SPEC sections 4, 5, 8).
+                ctx.CheckEq(plan.root_node.actor_label, std::string("mirrored_scaled"), "mirrored_scaled root actor_label");
+                ctx.Check(!plan.root_node.mesh_index.has_value(), "mirrored_scaled root node is empty");
+
+                auto check_top_det = [&](const char* label, bool expect_has_mesh, double expected_det) {
+                    const PlannedNode* node = FindDirectChildByLabel(plan.root_node, label);
+                    ctx.Check(node != nullptr, std::string("mirrored_scaled has child ") + label);
+                    if (!node) {
+                        return;
+                    }
+                    ctx.CheckEq(node->mesh_index.has_value(), expect_has_mesh, std::string(label) + " has_mesh");
+                    const auto world_m = MultiplyRowMatrices4x4(node->local_matrix_ue, plan.root_node.local_matrix_ue);
+                    ctx.CheckNear(Determinant3x3(world_m), expected_det, 1e-4, std::string(label) + " world 3x3 determinant");
+                };
+
+                check_top_det("Original", true, +1.0);
+                check_top_det("Mirrored X", true, -1.0);
+                check_top_det("Mirrored Y", true, -1.0);
+                check_top_det("Scaled 2 1 0.5", true, +1.0); // 2 * 1 * 0.5 = +1.0
+                check_top_det("Mirrored and turned", true, -1.0);
+                check_top_det("Upside down", true, -1.0);
+                check_top_det("Mirrored group", true, -1.0);
+                check_top_det("Pair", false, +1.0);
+                check_top_det("Pair mirrored", false, -1.0);
+
+                if (const PlannedNode* scaled = FindDirectChildByLabel(plan.root_node, "Scaled 2 1 0.5")) {
+                    const double sx = std::sqrt(
+                        scaled->local_matrix_ue[0] * scaled->local_matrix_ue[0] +
+                        scaled->local_matrix_ue[1] * scaled->local_matrix_ue[1] +
+                        scaled->local_matrix_ue[2] * scaled->local_matrix_ue[2]);
+                    const double sy = std::sqrt(
+                        scaled->local_matrix_ue[4] * scaled->local_matrix_ue[4] +
+                        scaled->local_matrix_ue[5] * scaled->local_matrix_ue[5] +
+                        scaled->local_matrix_ue[6] * scaled->local_matrix_ue[6]);
+                    const double sz = std::sqrt(
+                        scaled->local_matrix_ue[8] * scaled->local_matrix_ue[8] +
+                        scaled->local_matrix_ue[9] * scaled->local_matrix_ue[9] +
+                        scaled->local_matrix_ue[10] * scaled->local_matrix_ue[10]);
+                    ctx.CheckNear(sx, 2.0, 1e-5, "Scaled 2 1 0.5 axis X scale == 2.0");
+                    ctx.CheckNear(sy, 1.0, 1e-5, "Scaled 2 1 0.5 axis Y scale == 1.0");
+                    ctx.CheckNear(sz, 0.5, 1e-5, "Scaled 2 1 0.5 axis Z scale == 0.5");
+                }
+
+                // Nested mirror cancellation inside "Pair mirrored":
+                // - "Inner original" inherits parent det -1 -> world det -1 (reverse culling).
+                // - "Inner mirrored" mirrors X inside mirrored parent -> (-1) * (-1) = +1 (normal culling).
+                if (const PlannedNode* pair_mirrored = FindDirectChildByLabel(plan.root_node, "Pair mirrored")) {
+                    const auto parent_world = MultiplyRowMatrices4x4(
+                        pair_mirrored->local_matrix_ue,
+                        plan.root_node.local_matrix_ue);
+                    const PlannedNode* inner_orig = FindDirectChildByLabel(*pair_mirrored, "Inner original");
+                    const PlannedNode* inner_mir = FindDirectChildByLabel(*pair_mirrored, "Inner mirrored");
+                    ctx.Check(inner_orig != nullptr && inner_mir != nullptr, "Pair mirrored has Inner original and Inner mirrored");
+                    if (inner_orig && inner_mir) {
+                        const auto world_inner_orig = MultiplyRowMatrices4x4(inner_orig->local_matrix_ue, parent_world);
+                        const auto world_inner_mir = MultiplyRowMatrices4x4(inner_mir->local_matrix_ue, parent_world);
+                        ctx.CheckNear(
+                            Determinant3x3(world_inner_orig),
+                            -1.0,
+                            1e-4,
+                            "Pair mirrored / Inner original world det == -1");
+                        ctx.CheckNear(
+                            Determinant3x3(world_inner_mir),
+                            +1.0,
+                            1e-4,
+                            "Pair mirrored / Inner mirrored double-mirror world det == +1");
+                    }
+                }
+            }
+        }
+    }
+
+    // SPEC section 8: 40 Deck board placements in garden_studio.skp all keep unchanged actor_label "Deck board"
+    // (spaces preserved, no numeric suffix added), while name_is_generated nodes keep the library's generated name.
+    {
+        const std::filesystem::path garden_skp = repo_root / "tests" / "models" / "garden_studio.skp";
+        const LoadedImportPlan garden_loaded = LoadedImportPlan::FromFile(PathToUtf8String(garden_skp));
+        ctx.Check(garden_loaded.ok() && garden_loaded.plan() != nullptr, "garden_studio loaded for Deck board label check");
+        if (garden_loaded.ok() && garden_loaded.plan() != nullptr) {
+            std::size_t deck_board_labels = 0;
+            for (const PlannedNode& child : garden_loaded.plan()->root_node.children) {
+                if (child.actor_label == "Deck board") {
+                    ++deck_board_labels;
+                }
+            }
+            ctx.CheckEq(deck_board_labels, std::size_t{40}, "40 actors keep exact label 'Deck board'");
+        }
+
+        openskp::InstancedScene gen_scene;
+        gen_scene.scene_hierarchy.name = "ROOT";
+        gen_scene.scene_hierarchy.definition_name = "ROOT_MODEL";
+        openskp::InstancedNode gen_child;
+        gen_child.name = "Group 7";
+        gen_child.name_is_generated = true;
+        gen_child.definition_name = "Group7#1";
+        gen_scene.scene_hierarchy.children.push_back(std::move(gen_child));
+
+        const LoadedImportPlan gen_loaded = LoadedImportPlan::FromScene(gen_scene, "My Garden File");
+        ctx.Check(gen_loaded.ok() && gen_loaded.plan() != nullptr, "generated-name scene loaded");
+        if (gen_loaded.ok() && gen_loaded.plan() != nullptr) {
+            const ImportPlan& plan = *gen_loaded.plan();
+            ctx.CheckEq(plan.root_node.actor_label, std::string("My Garden File"), "root actor named after file");
+            ctx.CheckEq(plan.root_node.children.size(), std::size_t{1}, "generated-name child present");
+            if (!plan.root_node.children.empty()) {
+                ctx.Check(plan.root_node.children[0].name_is_generated, "name_is_generated flag preserved");
+                ctx.CheckEq(
+                    plan.root_node.children[0].actor_label,
+                    std::string("Group 7"),
+                    "generated node name used unchanged as actor_label (SPEC section 8)");
+            }
         }
     }
 }

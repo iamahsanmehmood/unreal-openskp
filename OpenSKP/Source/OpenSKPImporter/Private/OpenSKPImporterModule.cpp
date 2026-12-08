@@ -1,5 +1,6 @@
 #include "OpenSKPImporterModule.h"
 
+#include "InterchangeGenericScenesPipeline.h"
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
 #include "Modules/ModuleManager.h"
@@ -12,8 +13,8 @@ namespace
 {
 	constexpr const TCHAR* kOpenSKPPipelinePackagePath = TEXT("/OpenSKP/Pipelines/DefaultOpenSKPPipeline");
 	constexpr const TCHAR* kOpenSKPPipelineObjectName = TEXT("DefaultOpenSKPPipeline");
-	constexpr const TCHAR* kDefaultSceneLevelPipelinePath =
-		TEXT("/Interchange/Pipelines/DefaultSceneLevelPipeline.DefaultSceneLevelPipeline");
+	constexpr const TCHAR* kOpenSKPLevelPipelinePackagePath = TEXT("/OpenSKP/Pipelines/DefaultOpenSKPLevelPipeline");
+	constexpr const TCHAR* kOpenSKPLevelPipelineObjectName = TEXT("DefaultOpenSKPLevelPipeline");
 
 	void SetTranslatorPipelinesInSettings(
 		FInterchangeImportSettings& ImportSettings,
@@ -70,6 +71,12 @@ FSoftObjectPath FOpenSKPImporterModule::GetDefaultPipelinePath()
 		FString::Printf(TEXT("%s.%s"), kOpenSKPPipelinePackagePath, kOpenSKPPipelineObjectName));
 }
 
+FSoftObjectPath FOpenSKPImporterModule::GetDefaultLevelPipelinePath()
+{
+	return FSoftObjectPath(
+		FString::Printf(TEXT("%s.%s"), kOpenSKPLevelPipelinePackagePath, kOpenSKPLevelPipelineObjectName));
+}
+
 void FOpenSKPImporterModule::StartupModule()
 {
 	UInterchangeManager::GetInterchangeManager().RegisterTranslator(UOpenSKPTranslator::StaticClass());
@@ -82,6 +89,7 @@ void FOpenSKPImporterModule::ShutdownModule()
 	{
 		UnregisterPipelineForTranslator();
 	}
+	DefaultLevelPipeline.Reset();
 	DefaultPipeline.Reset();
 }
 
@@ -100,8 +108,24 @@ void FOpenSKPImporterModule::RegisterPipelineForTranslator()
 	PipelinePkg->SetDirtyFlag(false);
 	DefaultPipeline.Reset(PipelineObj);
 
+	UPackage* LevelPipelinePkg = CreatePackage(kOpenSKPLevelPipelinePackagePath);
+	UOpenSKPLevelPipeline* LevelPipelineObj =
+		FindObject<UOpenSKPLevelPipeline>(LevelPipelinePkg, kOpenSKPLevelPipelineObjectName);
+	if (!LevelPipelineObj)
+	{
+		LevelPipelineObj = NewObject<UOpenSKPLevelPipeline>(
+			LevelPipelinePkg,
+			kOpenSKPLevelPipelineObjectName,
+			RF_Public | RF_Standalone);
+	}
+	LevelPipelineObj->PipelineDisplayName = TEXT("OpenSKP Level Pipeline");
+	LevelPipelineObj->SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
+	LevelPipelinePkg->SetDirtyFlag(false);
+	DefaultLevelPipeline.Reset(LevelPipelineObj);
+
 	const TSoftClassPtr<UInterchangeTranslatorBase> TranslatorClass(UOpenSKPTranslator::StaticClass());
 	const FSoftObjectPath OpenSKPPipelinePath = GetDefaultPipelinePath();
+	const FSoftObjectPath OpenSKPLevelPipelinePath = GetDefaultLevelPipelinePath();
 
 	// 1. Content Browser / asset-task imports: assets only, through UOpenSKPPipeline (D-18, D-19).
 	SetTranslatorPipelinesInSettings(
@@ -109,11 +133,11 @@ void FOpenSKPImporterModule::RegisterPipelineForTranslator()
 		TranslatorClass,
 		{ OpenSKPPipelinePath });
 
-	// 2. File -> Import Into Level (scene imports): UOpenSKPPipeline + Interchange's level pipeline (D-18, D-19).
+	// 2. File -> Import Into Level (scene imports): UOpenSKPPipeline + CreateLevelActors level pipeline (D-18, D-19).
 	SetTranslatorPipelinesInSettings(
 		FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(/*bIsSceneImport=*/true),
 		TranslatorClass,
-		{ OpenSKPPipelinePath, FSoftObjectPath(kDefaultSceneLevelPipelinePath) });
+		{ OpenSKPPipelinePath, OpenSKPLevelPipelinePath });
 }
 
 void FOpenSKPImporterModule::UnregisterPipelineForTranslator()

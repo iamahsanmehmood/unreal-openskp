@@ -1,16 +1,22 @@
 #include "OpenSKPPipeline.h"
 
+#include "Components/SceneComponent.h"
+#include "GameFramework/Actor.h"
+#include "InterchangeAssetImportData.h"
+#include "InterchangeAssetUserData.h"
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTextureFactoryNode.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "OpenSKPCore/ImportPlan.h"
+#include "OpenSKPTranslator.h"
 
 namespace
 {
@@ -164,20 +170,48 @@ void UOpenSKPPipeline::ExecutePipeline(
 			{
 				return;
 			}
-			if (UInterchangeTextureFactoryNode* TexFactoryNode = Cast<UInterchangeTextureFactoryNode>(FactoryNode))
+			// Propagate OpenSKP user-defined attributes (such as OpenSKP.SketchUpName, SPEC section 8)
+			// from every translated asset node onto its factory node so UInterchangeAssetImportData
+			// and UInterchangeAssetUserData carry them uniformly across meshes, materials, and textures.
+			const UInterchangeBaseNode* TranslatedNode = nullptr;
+			const FString CandidateTranslatedUid =
+				UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(FactoryNode->GetUniqueID());
+			if (!CandidateTranslatedUid.IsEmpty())
 			{
-				FString TranslatedUid;
-				if (TexFactoryNode->GetCustomTranslatedTextureNodeUid(TranslatedUid))
+				TranslatedNode = InBaseNodeContainer->GetNode(CandidateTranslatedUid);
+			}
+			if (!TranslatedNode)
+			{
+				if (UInterchangeTextureFactoryNode* TexFactoryNode = Cast<UInterchangeTextureFactoryNode>(FactoryNode))
 				{
-					if (const UInterchangeBaseNode* TranslatedNode = InBaseNodeContainer->GetNode(TranslatedUid))
+					FString TranslatedTexUid;
+					if (TexFactoryNode->GetCustomTranslatedTextureNodeUid(TranslatedTexUid))
 					{
-						UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(
-							TranslatedNode,
-							TexFactoryNode,
-							/*bAddSourceNodeName=*/false);
+						TranslatedNode = InBaseNodeContainer->GetNode(TranslatedTexUid);
 					}
 				}
 			}
+			if (!TranslatedNode)
+			{
+				TArray<FString> TargetNodeUids;
+				FactoryNode->GetTargetNodeUids(TargetNodeUids);
+				for (const FString& TargetUid : TargetNodeUids)
+				{
+					if (const UInterchangeBaseNode* CandidateNode = InBaseNodeContainer->GetNode(TargetUid))
+					{
+						TranslatedNode = CandidateNode;
+						break;
+					}
+				}
+			}
+			if (TranslatedNode)
+			{
+				UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(
+					TranslatedNode,
+					FactoryNode,
+					/*bAddSourceNodeName=*/false);
+			}
+
 			FString SubPath;
 			FactoryNode->GetCustomSubPath(SubPath);
 			SubPath.ReplaceInline(TEXT("\\"), TEXT("/"));
@@ -196,4 +230,155 @@ void UOpenSKPPipeline::ExecutePipeline(
 				FactoryNode->SetCustomSubPath(ExpectedPrefix + SubPath);
 			}
 		});
+}
+
+void UOpenSKPPipeline::ExecutePostImportPipeline(
+	const UInterchangeBaseNodeContainer* BaseNodeContainer,
+	const FString& NodeKey,
+	UObject* CreatedAsset,
+	bool bIsAReimport)
+{
+	Super::ExecutePostImportPipeline(BaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+
+	if (!BaseNodeContainer || !CreatedAsset)
+	{
+		return;
+	}
+
+	const UInterchangeBaseNode* FactoryNode = BaseNodeContainer->GetNode(NodeKey);
+	if (!FactoryNode)
+	{
+		return;
+	}
+
+	if (IInterface_AssetUserData* AssetUserDataIfc = Cast<IInterface_AssetUserData>(CreatedAsset))
+	{
+		TArray<FInterchangeUserDefinedAttributeInfo> AttrInfos;
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(FactoryNode, AttrInfos);
+		if (AttrInfos.Num() > 0)
+		{
+			UInterchangeAssetUserData* UserData = AssetUserDataIfc->GetAssetUserData<UInterchangeAssetUserData>();
+			if (!UserData)
+			{
+				UserData = NewObject<UInterchangeAssetUserData>(CreatedAsset);
+				AssetUserDataIfc->AddAssetUserData(UserData);
+			}
+			for (const FInterchangeUserDefinedAttributeInfo& Info : AttrInfos)
+			{
+				FString PayloadKey;
+				if (Info.Type == UE::Interchange::EAttributeTypes::String)
+				{
+					FString StrVal;
+					if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+						FactoryNode,
+						Info.Name,
+						StrVal,
+						PayloadKey))
+					{
+						UserData->MetaData.Add(Info.Name, StrVal);
+					}
+				}
+				else if (Info.Type == UE::Interchange::EAttributeTypes::Int32)
+				{
+					int32 IntVal = 0;
+					if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Int32(
+						FactoryNode,
+						Info.Name,
+						IntVal,
+						PayloadKey))
+					{
+						UserData->MetaData.Add(Info.Name, FString::FromInt(IntVal));
+					}
+				}
+				else if (Info.Type == UE::Interchange::EAttributeTypes::Bool)
+				{
+					bool bBoolVal = false;
+					if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+						FactoryNode,
+						Info.Name,
+						bBoolVal,
+						PayloadKey))
+					{
+						UserData->MetaData.Add(Info.Name, bBoolVal ? TEXT("true") : TEXT("false"));
+					}
+				}
+			}
+		}
+	}
+}
+
+UOpenSKPLevelPipeline::UOpenSKPLevelPipeline()
+{
+	PipelineDisplayName = TEXT("OpenSKP Level Pipeline");
+	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
+}
+
+void UOpenSKPLevelPipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)
+{
+	Super::AdjustSettingsForContext(ContextParams);
+	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
+}
+
+void UOpenSKPLevelPipeline::ExecutePipeline(
+	UInterchangeBaseNodeContainer* InBaseNodeContainer,
+	const TArray<UInterchangeSourceData*>& InSourceDatas,
+	const FString& ContentBasePath)
+{
+	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
+	Super::ExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
+}
+
+void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
+	const UInterchangeBaseNodeContainer* InBaseNodeContainer,
+	const FString& NodeKey,
+	UObject* CreatedAsset,
+	bool bIsAReimport)
+{
+	Super::ExecutePostImportPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
+
+	AActor* SpawnedActor = Cast<AActor>(CreatedAsset);
+	if (!SpawnedActor)
+	{
+		return;
+	}
+
+	// UInterchangeGenericLevelPipeline sanitizes spaces to underscores when naming spawned actors.
+	// Restore the exact SketchUp name from OpenSKP.SketchUpName so actor labels keep spaces and
+	// repeated sibling labels unchanged (for example 40 actors all labelled "Deck board"; SPEC section 8).
+	FString DesiredLabel;
+	bool bFoundLabel = false;
+
+	if (InBaseNodeContainer)
+	{
+		if (const UInterchangeBaseNode* FactoryNode = InBaseNodeContainer->GetNode(NodeKey))
+		{
+			FString PayloadKey;
+			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+				FactoryNode,
+				UOpenSKPTranslator::SketchUpNameAttributeKey,
+				DesiredLabel,
+				PayloadKey))
+			{
+				bFoundLabel = true;
+			}
+		}
+	}
+
+	if (!bFoundLabel && SpawnedActor->GetRootComponent())
+	{
+		if (const UInterchangeAssetUserData* UserData =
+			SpawnedActor->GetRootComponent()->GetAssetUserData<UInterchangeAssetUserData>())
+		{
+			if (const FString* Found = UserData->MetaData.Find(UOpenSKPTranslator::SketchUpNameAttributeKey))
+			{
+				DesiredLabel = *Found;
+				bFoundLabel = true;
+			}
+		}
+	}
+
+	if (bFoundLabel && !DesiredLabel.IsEmpty())
+	{
+		SpawnedActor->SetActorLabel(DesiredLabel, /*bMarkDirty=*/false);
+	}
 }
