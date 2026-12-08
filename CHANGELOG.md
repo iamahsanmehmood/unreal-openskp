@@ -4,6 +4,7 @@ What changes for users, newest first.
 
 ## Unreleased
 
+- Update Static Meshes, Material Instances, and Textures in place without creating duplicate assets when importing the same `.skp` file again or reimporting individual assets, using deterministic asset-name translator node IDs.
 - Import SketchUp tags as actor Layers and import actors on switched-off tags and hidden instances as not visible (`D-16`).
 - Place the SketchUp scene hierarchy under one root actor named after the file on **Import Into Level** (preserving nested, scaled, and mirrored placements, empty container actors, unchanged actor labels, and `OpenSKP.SketchUpName` user-defined attributes across actors and assets; `D-09`, `D-19`).
 - Import distinct front and back face materials (including unpainted style front and back colours) as separate single-sided sections without flipping faces or recomputing normals (`D-10`).

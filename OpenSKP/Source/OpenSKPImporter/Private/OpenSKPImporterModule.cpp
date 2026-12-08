@@ -153,7 +153,8 @@ void FOpenSKPImporterModule::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext
 	TArray<ULayer*> AllLayers;
 	LayersSub->AddAllLayersTo(AllLayers);
 
-	const FString Prefix(HiddenLayerKeyPrefix);
+	const FString ImportedPrefix(ImportedLayerKeyPrefix);
+	const FString HiddenPrefix(HiddenLayerKeyPrefix);
 	for (ULevel* Level : World->GetLevels())
 	{
 		if (!Level)
@@ -166,11 +167,24 @@ void FOpenSKPImporterModule::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext
 			continue;
 		}
 
+		TSet<FName> ImportedLayers;
 		TArray<FString> ExistingKeys;
 		LevelUserData->MetaData.GetKeys(ExistingKeys);
 		for (const FString& Key : ExistingKeys)
 		{
-			if (Key.StartsWith(Prefix))
+			if (Key.StartsWith(ImportedPrefix))
+			{
+				const FString* Val = LevelUserData->MetaData.Find(Key);
+				if (Val && Val->Equals(TEXT("true"), ESearchCase::IgnoreCase))
+				{
+					const FString LayerNameStr = Key.RightChop(ImportedPrefix.Len());
+					if (!LayerNameStr.IsEmpty())
+					{
+						ImportedLayers.Add(FName(*LayerNameStr));
+					}
+				}
+			}
+			else if (Key.StartsWith(HiddenPrefix))
 			{
 				LevelUserData->MetaData.Remove(Key);
 			}
@@ -178,9 +192,9 @@ void FOpenSKPImporterModule::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext
 
 		for (const ULayer* Layer : AllLayers)
 		{
-			if (Layer && !Layer->IsVisible())
+			if (Layer && !Layer->IsVisible() && ImportedLayers.Contains(Layer->GetLayerName()))
 			{
-				LevelUserData->MetaData.Add(Prefix + Layer->GetLayerName().ToString(), TEXT("true"));
+				LevelUserData->MetaData.Add(HiddenPrefix + Layer->GetLayerName().ToString(), TEXT("true"));
 			}
 		}
 	}
@@ -216,7 +230,8 @@ void FOpenSKPImporterModule::RestoreSavedLayerVisibilityForWorld(UWorld* World)
 		return;
 	}
 
-	const FString Prefix(HiddenLayerKeyPrefix);
+	const FString ImportedPrefix(ImportedLayerKeyPrefix);
+	const FString HiddenPrefix(HiddenLayerKeyPrefix);
 	TSet<FName> HiddenLayers;
 	for (ULevel* Level : World->GetLevels())
 	{
@@ -229,14 +244,32 @@ void FOpenSKPImporterModule::RestoreSavedLayerVisibilityForWorld(UWorld* World)
 		{
 			continue;
 		}
+
+		TSet<FName> LevelImportedLayers;
 		for (const TPair<FString, FString>& Pair : LevelUserData->MetaData)
 		{
-			if (Pair.Key.StartsWith(Prefix) && Pair.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+			if (Pair.Key.StartsWith(ImportedPrefix) && Pair.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
 			{
-				const FString LayerNameStr = Pair.Key.RightChop(Prefix.Len());
+				const FString LayerNameStr = Pair.Key.RightChop(ImportedPrefix.Len());
 				if (!LayerNameStr.IsEmpty())
 				{
-					HiddenLayers.Add(FName(*LayerNameStr));
+					LevelImportedLayers.Add(FName(*LayerNameStr));
+				}
+			}
+		}
+
+		for (const TPair<FString, FString>& Pair : LevelUserData->MetaData)
+		{
+			if (Pair.Key.StartsWith(HiddenPrefix) && Pair.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+			{
+				const FString LayerNameStr = Pair.Key.RightChop(HiddenPrefix.Len());
+				if (!LayerNameStr.IsEmpty())
+				{
+					const FName LayerFName(*LayerNameStr);
+					if (LevelImportedLayers.Contains(LayerFName))
+					{
+						HiddenLayers.Add(LayerFName);
+					}
 				}
 			}
 		}

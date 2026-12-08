@@ -1621,6 +1621,187 @@ void TestNamesAndDamagedFiles(const std::filesystem::path& repo_root, TestContex
     }
 }
 
+void CollectNodeUidsDepthFirst(
+    const PlannedNode& node,
+    std::vector<std::string>& out_uids,
+    std::set<std::string>& seen_uids,
+    const std::string& model_label,
+    TestContext& ctx) {
+    ctx.Check(!node.uid.empty(), model_label + ": node uid is non-empty");
+    ctx.Check(
+        node.uid == "root" || node.uid.rfind("root/", 0) == 0,
+        model_label + ": node uid '" + node.uid + "' starts at root");
+    ctx.Check(
+        seen_uids.insert(node.uid).second,
+        model_label + ": node uid '" + node.uid + "' is unique within the model");
+    out_uids.push_back(node.uid);
+    for (const PlannedNode& child : node.children) {
+        CollectNodeUidsDepthFirst(child, out_uids, seen_uids, model_label, ctx);
+    }
+}
+
+void TestReimportDeterminism(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // SPEC section 10: importing the same file twice must produce identical section-8 asset names
+    // and node UIDs built strictly from those names/paths (never memory addresses or timing counters).
+    const std::vector<std::string> models = {
+        "garden_studio",
+        "unpainted",
+        "two_sided",
+        "nested_levels",
+        "mirrored_scaled",
+        "hidden_tags",
+    };
+
+    for (const std::string& stem : models) {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
+        const LoadedImportPlan run1 = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        const LoadedImportPlan run2 = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(run1.ok() && run1.plan() != nullptr, stem + " run1 FromFile ok");
+        ctx.Check(run2.ok() && run2.plan() != nullptr, stem + " run2 FromFile ok");
+        if (!run1.ok() || !run2.ok() || run1.plan() == nullptr || run2.plan() == nullptr) {
+            continue;
+        }
+
+        const ImportPlan& p1 = *run1.plan();
+        const ImportPlan& p2 = *run2.plan();
+        ctx.CheckEq(p1.model_name, p2.model_name, stem + ": model_name identical across runs");
+        ctx.CheckEq(p1.textures.size(), p2.textures.size(), stem + ": textures.size identical across runs");
+        ctx.CheckEq(p1.materials.size(), p2.materials.size(), stem + ": materials.size identical across runs");
+        ctx.CheckEq(p1.meshes.size(), p2.meshes.size(), stem + ": meshes.size identical across runs");
+
+        std::set<std::string> lower_tex_names;
+        for (std::size_t i = 0; i < p1.textures.size(); ++i) {
+            const std::string& name1 = p1.textures[i].asset_name;
+            const std::string& name2 = p2.textures[i].asset_name;
+            ctx.Check(!name1.empty(), stem + ": texture asset_name non-empty");
+            ctx.CheckEq(name1, name2, stem + ": texture[" + std::to_string(i) + "] asset_name identical");
+            ctx.CheckEq(
+                SanitizeUnrealAssetName(name1, "Texture"),
+                name1,
+                stem + ": texture '" + name1 + "' is already a valid Unreal asset name");
+            ctx.Check(
+                lower_tex_names.insert(AsciiLower(name1)).second,
+                stem + ": texture '" + name1 + "' is case-insensitively unique");
+        }
+
+        std::set<std::string> lower_mat_names;
+        for (std::size_t i = 0; i < p1.materials.size(); ++i) {
+            const std::string& name1 = p1.materials[i].asset_name;
+            const std::string& name2 = p2.materials[i].asset_name;
+            ctx.Check(!name1.empty(), stem + ": material asset_name non-empty");
+            ctx.CheckEq(name1, name2, stem + ": material[" + std::to_string(i) + "] asset_name identical");
+            ctx.CheckEq(
+                SanitizeUnrealAssetName(name1, "Default"),
+                name1,
+                stem + ": material '" + name1 + "' is already a valid Unreal asset name");
+            ctx.Check(
+                lower_mat_names.insert(AsciiLower(name1)).second,
+                stem + ": material '" + name1 + "' is case-insensitively unique");
+        }
+
+        std::set<std::string> lower_mesh_names;
+        for (std::size_t i = 0; i < p1.meshes.size(); ++i) {
+            const PlannedMesh& m1 = p1.meshes[i];
+            const PlannedMesh& m2 = p2.meshes[i];
+            ctx.Check(!m1.asset_name.empty(), stem + ": mesh asset_name non-empty");
+            ctx.CheckEq(m1.asset_name, m2.asset_name, stem + ": mesh[" + std::to_string(i) + "] asset_name identical");
+            ctx.CheckEq(
+                SanitizeUnrealAssetName(m1.asset_name, "Mesh"),
+                m1.asset_name,
+                stem + ": mesh '" + m1.asset_name + "' is already a valid Unreal asset name");
+            ctx.Check(
+                lower_mesh_names.insert(AsciiLower(m1.asset_name)).second,
+                stem + ": mesh '" + m1.asset_name + "' is case-insensitively unique");
+            ctx.CheckEq(m1.sections.size(), m2.sections.size(), stem + ": mesh '" + m1.asset_name + "' sections.size");
+            for (std::size_t s = 0; s < m1.sections.size(); ++s) {
+                ctx.CheckEq(
+                    m1.sections[s].slot_name,
+                    m2.sections[s].slot_name,
+                    stem + ": mesh '" + m1.asset_name + "' section slot_name identical");
+                ctx.CheckEq(
+                    m1.sections[s].material_index,
+                    m2.sections[s].material_index,
+                    stem + ": mesh '" + m1.asset_name + "' section material_index identical");
+            }
+        }
+
+        std::vector<std::string> uids1;
+        std::vector<std::string> uids2;
+        std::set<std::string> seen1;
+        std::set<std::string> seen2;
+        CollectNodeUidsDepthFirst(p1.root_node, uids1, seen1, stem + " (run1)", ctx);
+        CollectNodeUidsDepthFirst(p2.root_node, uids2, seen2, stem + " (run2)", ctx);
+        ctx.CheckEq(uids1.size(), uids2.size(), stem + ": scene node uid count identical");
+        for (std::size_t i = 0; i < std::min(uids1.size(), uids2.size()); ++i) {
+            ctx.CheckEq(uids1[i], uids2[i], stem + ": scene node uid[" + std::to_string(i) + "] identical");
+        }
+    }
+
+    // D-20 / SPEC sections 8 & 10: reversing the raw gltf_materials order in an InstancedScene
+    // must still assign identical material asset_names and mesh section bindings for reimport.
+    {
+        openskp::InstancedScene forward_scene;
+        auto make_mat = [](const std::string& name, float r, bool double_sided) {
+            openskp::GltfMaterial m;
+            m.name = name;
+            m.pbr_metallic_roughness.base_color_factor = {r, 0.5f, 0.5f, 1.0f};
+            m.double_sided = double_sided;
+            return m;
+        };
+        forward_scene.gltf_materials.push_back(make_mat("", 0.8f, false));
+        forward_scene.gltf_materials.push_back(make_mat("", 0.3f, false));
+        forward_scene.gltf_materials.push_back(make_mat("Wood Trim", 0.6f, true));
+        forward_scene.gltf_materials.push_back(make_mat("Wood Trim", 0.6f, false));
+
+        openskp::InstancedMeshResource res;
+        res.id = "mesh_panel";
+        res.definition_id = openskp::EntityId{10};
+        res.definition_name = "Wall Panel";
+        for (int mat_idx = 0; mat_idx < 4; ++mat_idx) {
+            openskp::LocalPrimitive prim;
+            prim.positions = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+            prim.normals = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+            prim.uvs = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+            prim.indices = {0, 1, 2};
+            prim.material_index = mat_idx;
+            res.primitives.push_back(std::move(prim));
+        }
+        forward_scene.mesh_resources.push_back(res);
+
+        openskp::InstancedScene reverse_scene = forward_scene;
+        std::reverse(reverse_scene.gltf_materials.begin(), reverse_scene.gltf_materials.end());
+        for (openskp::LocalPrimitive& prim : reverse_scene.mesh_resources[0].primitives) {
+            prim.material_index = 3 - prim.material_index;
+        }
+
+        const LoadedImportPlan fwd = LoadedImportPlan::FromScene(forward_scene, "perm_test");
+        const LoadedImportPlan rev = LoadedImportPlan::FromScene(reverse_scene, "perm_test");
+        ctx.Check(fwd.ok() && rev.ok(), "permuted material order scenes both build valid plans");
+        if (fwd.ok() && rev.ok() && fwd.plan() && rev.plan()) {
+            std::map<std::string, std::pair<bool, int>> fwd_by_name;
+            std::map<std::string, std::pair<bool, int>> rev_by_name;
+            for (const PlannedMaterial& pm : fwd.plan()->materials) {
+                fwd_by_name[pm.asset_name] = {pm.double_sided, RoundRgba255(pm.base_color_srgb)[0]};
+            }
+            for (const PlannedMaterial& pm : rev.plan()->materials) {
+                rev_by_name[pm.asset_name] = {pm.double_sided, RoundRgba255(pm.base_color_srgb)[0]};
+            }
+            ctx.Check(fwd_by_name == rev_by_name, "D-20 material asset names match regardless of input order");
+
+            const auto& fwd_secs = fwd.plan()->meshes[0].sections;
+            const auto& rev_secs = rev.plan()->meshes[0].sections;
+            ctx.CheckEq(fwd_secs.size(), rev_secs.size(), "permuted scene mesh section count matches");
+            for (std::size_t s = 0; s < std::min(fwd_secs.size(), rev_secs.size()); ++s) {
+                ctx.CheckEq(fwd_secs[s].slot_name, rev_secs[s].slot_name, "A-to-Z section slot_name identical");
+                ctx.CheckEq(
+                    fwd.plan()->materials[fwd_secs[s].material_index].asset_name,
+                    rev.plan()->materials[rev_secs[s].material_index].asset_name,
+                    "section bound material asset_name identical across permuted input order");
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1653,6 +1834,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "tags_and_hidden_things") {
         ran_any = true;
         TestTagsAndHiddenThings(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "reimport_determinism") {
+        ran_any = true;
+        TestReimportDeterminism(repo_root, ctx);
     }
     if (filter == "all" || filter == "names_and_damaged_files") {
         ran_any = true;

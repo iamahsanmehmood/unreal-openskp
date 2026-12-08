@@ -3,8 +3,11 @@
 #include "CoreMinimal.h"
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeGenericScenesPipeline.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "OpenSKPPipeline.generated.h"
+
+class UMaterialInstanceConstant;
 
 /**
  * Dedicated Interchange assets pipeline for SketchUp (.skp) imports.
@@ -27,6 +30,11 @@ public:
 	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 protected:
+	/** Applies the D-18 geometry, material-instance, and texture invariants shared by import and reimport. */
+	void ApplyFixedImportRules();
+
+	bool IsReimportPipelineExecution() const;
+
 	virtual void ExecutePipeline(
 		UInterchangeBaseNodeContainer* InBaseNodeContainer,
 		const TArray<UInterchangeSourceData*>& InSourceDatas,
@@ -37,6 +45,9 @@ protected:
 		const FString& NodeKey,
 		UObject* CreatedAsset,
 		bool bIsAReimport) override;
+
+private:
+	TMap<FString, TArray<TWeakObjectPtr<UMaterialInstanceConstant>>> PendingTextureBindingsByTranslatedUid;
 };
 
 /**

@@ -2,6 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Engine/Level.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetImportData.h"
@@ -10,9 +11,15 @@
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeGenericTexturePipeline.h"
+#include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeSourceData.h"
+#include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureFactoryNode.h"
 #include "Interfaces/Interface_AssetUserData.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
@@ -49,6 +56,200 @@ namespace
 		}
 		return FString();
 	}
+
+	FString FirstSourceFilename(const TArray<UInterchangeSourceData*>& InSourceDatas)
+	{
+		for (const UInterchangeSourceData* Source : InSourceDatas)
+		{
+			if (Source && !Source->GetFilename().IsEmpty())
+			{
+				return Source->GetFilename();
+			}
+		}
+		return FString();
+	}
+
+	const UInterchangeBaseNode* FindTranslatedNodeForFactoryNode(
+		const UInterchangeBaseNodeContainer* Container,
+		const UInterchangeFactoryBaseNode* FactoryNode)
+	{
+		if (!Container || !FactoryNode)
+		{
+			return nullptr;
+		}
+		const FString CandidateTranslatedUid =
+			UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(FactoryNode->GetUniqueID());
+		if (!CandidateTranslatedUid.IsEmpty())
+		{
+			if (const UInterchangeBaseNode* Found = Container->GetNode(CandidateTranslatedUid))
+			{
+				return Found;
+			}
+		}
+		if (const UInterchangeTextureFactoryNode* TexFactoryNode = Cast<UInterchangeTextureFactoryNode>(FactoryNode))
+		{
+			FString TranslatedTexUid;
+			if (TexFactoryNode->GetCustomTranslatedTextureNodeUid(TranslatedTexUid))
+			{
+				if (const UInterchangeBaseNode* Found = Container->GetNode(TranslatedTexUid))
+				{
+					return Found;
+				}
+			}
+		}
+		TArray<FString> TargetNodeUids;
+		FactoryNode->GetTargetNodeUids(TargetNodeUids);
+		for (const FString& TargetUid : TargetNodeUids)
+		{
+			if (const UInterchangeBaseNode* CandidateNode = Container->GetNode(TargetUid))
+			{
+				return CandidateNode;
+			}
+		}
+		return nullptr;
+	}
+
+	void CopyFactoryUserDefinedAttributesToAssetUserData(const UInterchangeBaseNode* FactoryNode, UObject* TargetAsset)
+	{
+		if (!FactoryNode || !TargetAsset)
+		{
+			return;
+		}
+		IInterface_AssetUserData* AssetUserDataIfc = Cast<IInterface_AssetUserData>(TargetAsset);
+		if (!AssetUserDataIfc)
+		{
+			return;
+		}
+
+		TArray<FInterchangeUserDefinedAttributeInfo> AttrInfos;
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(FactoryNode, AttrInfos);
+		if (AttrInfos.Num() == 0)
+		{
+			return;
+		}
+
+		UInterchangeAssetUserData* UserData = AssetUserDataIfc->GetAssetUserData<UInterchangeAssetUserData>();
+		if (!UserData)
+		{
+			UserData = NewObject<UInterchangeAssetUserData>(TargetAsset);
+			AssetUserDataIfc->AddAssetUserData(UserData);
+		}
+		for (const FInterchangeUserDefinedAttributeInfo& Info : AttrInfos)
+		{
+			FString PayloadKey;
+			if (Info.Type == UE::Interchange::EAttributeTypes::String)
+			{
+				FString StrVal;
+				if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+					FactoryNode,
+					Info.Name,
+					StrVal,
+					PayloadKey))
+				{
+					UserData->MetaData.Add(Info.Name, StrVal);
+				}
+			}
+			else if (Info.Type == UE::Interchange::EAttributeTypes::Int32)
+			{
+				int32 IntVal = 0;
+				if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Int32(
+					FactoryNode,
+					Info.Name,
+					IntVal,
+					PayloadKey))
+				{
+					UserData->MetaData.Add(Info.Name, FString::FromInt(IntVal));
+				}
+			}
+			else if (Info.Type == UE::Interchange::EAttributeTypes::Bool)
+			{
+				bool bBoolVal = false;
+				if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+					FactoryNode,
+					Info.Name,
+					bBoolVal,
+					PayloadKey))
+				{
+					UserData->MetaData.Add(Info.Name, bBoolVal ? TEXT("true") : TEXT("false"));
+				}
+			}
+		}
+	}
+
+	bool IsOpenSKPImportedAsset(UObject* Obj)
+	{
+		if (!Obj)
+		{
+			return false;
+		}
+		if (const UInterchangeAssetImportData* ImportData = UInterchangeAssetImportData::GetFromObject(Obj))
+		{
+			for (const UObject* PipelineObj : ImportData->GetPipelines())
+			{
+				if (Cast<UOpenSKPPipeline>(PipelineObj) != nullptr)
+				{
+					return true;
+				}
+			}
+		}
+		if (IInterface_AssetUserData* UserDataIfc = Cast<IInterface_AssetUserData>(Obj))
+		{
+			if (const UInterchangeAssetUserData* UserData = UserDataIfc->GetAssetUserData<UInterchangeAssetUserData>())
+			{
+				if (UserData->MetaData.Contains(UOpenSKPTranslator::SketchUpNameAttributeKey))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	template <typename TAsset>
+	TAsset* FindExistingOpenSKPAssetForFactoryNode(
+		const FString& ContentBasePath,
+		const UInterchangeFactoryBaseNode* FactoryNode)
+	{
+		if (ContentBasePath.IsEmpty() || !FactoryNode)
+		{
+			return nullptr;
+		}
+		const FString AssetName = FactoryNode->GetAssetName();
+		if (AssetName.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		FString SubPath;
+		FactoryNode->GetCustomSubPath(SubPath);
+		SubPath.ReplaceInline(TEXT("\\"), TEXT("/"));
+		while (SubPath.StartsWith(TEXT("/")))
+		{
+			SubPath.RightChopInline(1);
+		}
+		while (SubPath.EndsWith(TEXT("/")))
+		{
+			SubPath.LeftChopInline(1);
+		}
+
+		FString BasePath = ContentBasePath;
+		while (BasePath.EndsWith(TEXT("/")))
+		{
+			BasePath.LeftChopInline(1);
+		}
+
+		const FString PackageName = SubPath.IsEmpty()
+			? FString::Printf(TEXT("%s/%s"), *BasePath, *AssetName)
+			: FString::Printf(TEXT("%s/%s/%s"), *BasePath, *SubPath, *AssetName);
+		const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName);
+
+		TAsset* Existing = FindObject<TAsset>(nullptr, *ObjectPath);
+		if (!Existing && FPackageName::DoesPackageExist(PackageName))
+		{
+			Existing = LoadObject<TAsset>(nullptr, *ObjectPath);
+		}
+		return (Existing && IsOpenSKPImportedAsset(Existing)) ? Existing : nullptr;
+	}
 }
 
 UOpenSKPPipeline::UOpenSKPPipeline()
@@ -60,10 +261,35 @@ UOpenSKPPipeline::UOpenSKPPipeline()
 void UOpenSKPPipeline::ApplyFixedSettings()
 {
 	// Keep each mesh's definition-based asset name even when a file contains a single mesh,
-	// and group assets under <file>/StaticMeshes/, Materials/, Textures/ (SPEC sections 5 and 8).
-	bUseSourceNameForAsset = false;
+	// group assets under <file>/StaticMeshes/, Materials/, Textures/ (SPEC sections 5 and 8),
+	// and update assets in place when importing again or reimporting (SPEC section 10).
 	bSceneNameSubFolder = true;
 	bAssetTypeSubFolders = true;
+	ReimportStrategy = EReimportStrategyFlags::ApplyPipelineProperties;
+
+	if (MeshPipeline)
+	{
+		MeshPipeline->bImportStaticMeshes = true;
+	}
+
+	if (MaterialPipeline)
+	{
+		MaterialPipeline->bImportMaterials = true;
+		MaterialPipeline->bCreateNewMaterials = true;
+		MaterialPipeline->bReuseExistingMaterials = false;
+
+		if (MaterialPipeline->TexturePipeline)
+		{
+			MaterialPipeline->TexturePipeline->bImportTextures = true;
+		}
+	}
+
+	ApplyFixedImportRules();
+}
+
+void UOpenSKPPipeline::ApplyFixedImportRules()
+{
+	bUseSourceNameForAsset = false;
 
 	// D-18 fixed geometry settings (SPEC section 3):
 	if (CommonMeshesProperties)
@@ -86,7 +312,6 @@ void UOpenSKPPipeline::ApplyFixedSettings()
 
 	if (MeshPipeline)
 	{
-		MeshPipeline->bImportStaticMeshes = true;
 		MeshPipeline->CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
 		MeshPipeline->bBuildNanite = false;
 		MeshPipeline->bImportSkeletalMeshes = false;
@@ -98,9 +323,6 @@ void UOpenSKPPipeline::ApplyFixedSettings()
 
 	if (MaterialPipeline)
 	{
-		MaterialPipeline->bImportMaterials = true;
-		MaterialPipeline->bCreateNewMaterials = true;
-		MaterialPipeline->bReuseExistingMaterials = false;
 		MaterialPipeline->bIdentifyDuplicateMaterials = false;
 		MaterialPipeline->MaterialImport = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
 		MaterialPipeline->bCreateMaterialInstanceForParent = false;
@@ -115,7 +337,6 @@ void UOpenSKPPipeline::ApplyFixedSettings()
 
 		if (MaterialPipeline->TexturePipeline)
 		{
-			MaterialPipeline->TexturePipeline->bImportTextures = true;
 			MaterialPipeline->TexturePipeline->bAllowNonPowerOfTwo = true;
 			MaterialPipeline->TexturePipeline->bDetectNormalMapTexture = false;
 
@@ -130,6 +351,14 @@ void UOpenSKPPipeline::ApplyFixedSettings()
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericAssetsPipeline, bSceneNameSubFolder)).SetPropertyLocked(true);
 	FindOrAddPropertyStates(
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericAssetsPipeline, bAssetTypeSubFolders)).SetPropertyLocked(true);
+}
+
+bool UOpenSKPPipeline::IsReimportPipelineExecution() const
+{
+	return bIsReimportContext
+		|| CacheContextParam.ReimportAsset != nullptr
+		|| CacheContextParam.ContextType == EInterchangePipelineContext::AssetReimport
+		|| CacheContextParam.ContextType == EInterchangePipelineContext::SceneReimport;
 }
 
 void UOpenSKPPipeline::PostLoad()
@@ -147,7 +376,17 @@ void UOpenSKPPipeline::PreDialogCleanup(const FName PipelineStackName)
 void UOpenSKPPipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)
 {
 	Super::AdjustSettingsForContext(ContextParams);
-	ApplyFixedSettings();
+	if (IsReimportPipelineExecution()
+		|| ContextParams.ReimportAsset != nullptr
+		|| ContextParams.ContextType == EInterchangePipelineContext::AssetReimport
+		|| ContextParams.ContextType == EInterchangePipelineContext::SceneReimport)
+	{
+		ApplyFixedImportRules();
+	}
+	else
+	{
+		ApplyFixedSettings();
+	}
 }
 
 void UOpenSKPPipeline::ExecutePipeline(
@@ -155,7 +394,18 @@ void UOpenSKPPipeline::ExecutePipeline(
 	const TArray<UInterchangeSourceData*>& InSourceDatas,
 	const FString& ContentBasePath)
 {
-	ApplyFixedSettings();
+	PendingTextureBindingsByTranslatedUid.Reset();
+
+	const bool bReimport = IsReimportPipelineExecution();
+	if (bReimport)
+	{
+		ApplyFixedImportRules();
+	}
+	else
+	{
+		ApplyFixedSettings();
+	}
+
 	Super::ExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
 
 	if (!InBaseNodeContainer)
@@ -165,15 +415,18 @@ void UOpenSKPPipeline::ExecutePipeline(
 
 	// Ensure both scene imports and Content Browser asset-task imports place assets
 	// under <file>/<AssetTypeSubFolder> (for example <file>/StaticMeshes).
-	const FString ModelFolder = SanitizedModelFolderName(InSourceDatas);
-	if (ModelFolder.IsEmpty())
-	{
-		return;
-	}
+	// On single-asset reimport, ContentBasePath is already the target asset's package folder,
+	// so do not prepend <file>/ a second time (SPEC section 10).
+	const FString ModelFolder = bReimport ? FString() : SanitizedModelFolderName(InSourceDatas);
+	const FString ExpectedPrefix = ModelFolder.IsEmpty() ? FString() : (ModelFolder + TEXT("/"));
 
-	const FString ExpectedPrefix = ModelFolder + TEXT("/");
+	TArray<UInterchangeTextureFactoryNode*> TextureFactoryNodes;
+	TArray<UInterchangeMaterialInstanceFactoryNode*> MaterialFactoryNodes;
+
 	InBaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>(
-		[InBaseNodeContainer, &ModelFolder, &ExpectedPrefix](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
+		[InBaseNodeContainer, &ModelFolder, &ExpectedPrefix, &TextureFactoryNodes, &MaterialFactoryNodes](
+			const FString& NodeUid,
+			UInterchangeFactoryBaseNode* FactoryNode)
 		{
 			if (!FactoryNode)
 			{
@@ -182,43 +435,27 @@ void UOpenSKPPipeline::ExecutePipeline(
 			// Propagate OpenSKP user-defined attributes (such as OpenSKP.SketchUpName, SPEC section 8)
 			// from every translated asset node onto its factory node so UInterchangeAssetImportData
 			// and UInterchangeAssetUserData carry them uniformly across meshes, materials, and textures.
-			const UInterchangeBaseNode* TranslatedNode = nullptr;
-			const FString CandidateTranslatedUid =
-				UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(FactoryNode->GetUniqueID());
-			if (!CandidateTranslatedUid.IsEmpty())
-			{
-				TranslatedNode = InBaseNodeContainer->GetNode(CandidateTranslatedUid);
-			}
-			if (!TranslatedNode)
-			{
-				if (UInterchangeTextureFactoryNode* TexFactoryNode = Cast<UInterchangeTextureFactoryNode>(FactoryNode))
-				{
-					FString TranslatedTexUid;
-					if (TexFactoryNode->GetCustomTranslatedTextureNodeUid(TranslatedTexUid))
-					{
-						TranslatedNode = InBaseNodeContainer->GetNode(TranslatedTexUid);
-					}
-				}
-			}
-			if (!TranslatedNode)
-			{
-				TArray<FString> TargetNodeUids;
-				FactoryNode->GetTargetNodeUids(TargetNodeUids);
-				for (const FString& TargetUid : TargetNodeUids)
-				{
-					if (const UInterchangeBaseNode* CandidateNode = InBaseNodeContainer->GetNode(TargetUid))
-					{
-						TranslatedNode = CandidateNode;
-						break;
-					}
-				}
-			}
-			if (TranslatedNode)
+			if (const UInterchangeBaseNode* TranslatedNode = FindTranslatedNodeForFactoryNode(InBaseNodeContainer, FactoryNode))
 			{
 				UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(
 					TranslatedNode,
 					FactoryNode,
 					/*bAddSourceNodeName=*/false);
+			}
+
+			if (UInterchangeTextureFactoryNode* TexFactory = Cast<UInterchangeTextureFactoryNode>(FactoryNode))
+			{
+				TextureFactoryNodes.Add(TexFactory);
+			}
+			else if (UInterchangeMaterialInstanceFactoryNode* MatFactory =
+				Cast<UInterchangeMaterialInstanceFactoryNode>(FactoryNode))
+			{
+				MaterialFactoryNodes.Add(MatFactory);
+			}
+
+			if (ModelFolder.IsEmpty())
+			{
+				return;
 			}
 
 			FString SubPath;
@@ -239,6 +476,132 @@ void UOpenSKPPipeline::ExecutePipeline(
 				FactoryNode->SetCustomSubPath(ExpectedPrefix + SubPath);
 			}
 		});
+
+#if WITH_EDITOR
+	// SPEC section 10: importing the same .skp file again must update meshes, materials, and textures
+	// in place without duplicates. On non-ReimportAsset full imports, UE 5.8's built-in StaticMesh
+	// factory updates existing UStaticMesh assets in place, whereas Epic's built-in Material and
+	// Texture factories skip existing packages (bIsFactorySkipAsset = true). Refresh any pre-existing
+	// OpenSKP-imported UTexture2D and UMaterialInstanceConstant assets in place here.
+	if (!bReimport && !ContentBasePath.IsEmpty() && !ModelFolder.IsEmpty())
+	{
+		TMap<FString, UTexture2D*> ExistingTexturesByTranslatedUid;
+		TArray<TPair<UInterchangeTextureFactoryNode*, UTexture2D*>> ExistingTexturesToRefresh;
+
+		for (UInterchangeTextureFactoryNode* TexFactoryNode : TextureFactoryNodes)
+		{
+			if (UTexture2D* ExistingTex =
+				FindExistingOpenSKPAssetForFactoryNode<UTexture2D>(ContentBasePath, TexFactoryNode))
+			{
+				ExistingTexturesToRefresh.Emplace(TexFactoryNode, ExistingTex);
+				if (const UInterchangeBaseNode* TranslatedNode =
+					FindTranslatedNodeForFactoryNode(InBaseNodeContainer, TexFactoryNode))
+				{
+					ExistingTexturesByTranslatedUid.Add(TranslatedNode->GetUniqueID(), ExistingTex);
+				}
+			}
+		}
+
+		const FString SourceFilename = FirstSourceFilename(InSourceDatas);
+		if (ExistingTexturesToRefresh.Num() > 0 && !SourceFilename.IsEmpty())
+		{
+			const FTCHARToUTF8 Utf8SourcePath(*SourceFilename);
+			const openskp_unreal::LoadedImportPlan LoadedPlan = openskp_unreal::LoadedImportPlan::FromFile(
+				std::string_view(Utf8SourcePath.Get(), static_cast<std::size_t>(Utf8SourcePath.Length())));
+			if (LoadedPlan.ok() && LoadedPlan.plan() != nullptr)
+			{
+				const openskp_unreal::ImportPlan& Plan = *LoadedPlan.plan();
+				for (const TPair<UInterchangeTextureFactoryNode*, UTexture2D*>& Pair : ExistingTexturesToRefresh)
+				{
+					UInterchangeTextureFactoryNode* TexFactoryNode = Pair.Key;
+					UTexture2D* ExistingTex = Pair.Value;
+					const UInterchangeTexture2DNode* TranslatedTexNode =
+						Cast<UInterchangeTexture2DNode>(FindTranslatedNodeForFactoryNode(InBaseNodeContainer, TexFactoryNode));
+					int32 TexIdx = INDEX_NONE;
+					if (TranslatedTexNode && TranslatedTexNode->GetPayLoadKey().IsSet() &&
+						LexTryParseString(TexIdx, *TranslatedTexNode->GetPayLoadKey().GetValue()) &&
+						TexIdx >= 0 && static_cast<std::size_t>(TexIdx) < Plan.textures.size())
+					{
+						const TOptional<UE::Interchange::FImportImage> Decoded =
+							UOpenSKPTranslator::DecodeTexturePayloadFromPlan(
+								Plan,
+								static_cast<std::size_t>(TexIdx),
+								Results.Get(),
+								SourceFilename);
+						if (Decoded.IsSet() && Decoded->IsValid())
+						{
+							ExistingTex->PreEditChange(nullptr);
+							ExistingTex->SRGB = Decoded->bSRGB;
+							ExistingTex->Source.Init(
+								Decoded->SizeX,
+								Decoded->SizeY,
+								/*NewNumSlices=*/1,
+								Decoded->NumMips,
+								Decoded->Format,
+								static_cast<const uint8*>(Decoded->RawData.GetData()));
+							ExistingTex->PostEditChange();
+						}
+					}
+					CopyFactoryUserDefinedAttributesToAssetUserData(TexFactoryNode, ExistingTex);
+				}
+			}
+		}
+
+		for (UInterchangeMaterialInstanceFactoryNode* MatFactoryNode : MaterialFactoryNodes)
+		{
+			UMaterialInstanceConstant* ExistingMIC =
+				FindExistingOpenSKPAssetForFactoryNode<UMaterialInstanceConstant>(ContentBasePath, MatFactoryNode);
+			if (!ExistingMIC)
+			{
+				continue;
+			}
+
+			const UInterchangeMaterialInstanceNode* TranslatedMatNode =
+				Cast<UInterchangeMaterialInstanceNode>(FindTranslatedNodeForFactoryNode(InBaseNodeContainer, MatFactoryNode));
+			if (TranslatedMatNode)
+			{
+				ExistingMIC->PreEditChange(nullptr);
+				ExistingMIC->ClearParameterValuesEditorOnly();
+
+				FString ParentPath;
+				if (TranslatedMatNode->GetCustomParent(ParentPath) && !ParentPath.IsEmpty())
+				{
+					if (UMaterialInterface* ParentMat = LoadObject<UMaterialInterface>(nullptr, *ParentPath))
+					{
+						ExistingMIC->SetParentEditorOnly(ParentMat);
+					}
+				}
+
+				FLinearColor BaseColorFactor;
+				if (TranslatedMatNode->GetVectorParameterValue(TEXT("BaseColorFactor"), BaseColorFactor))
+				{
+					ExistingMIC->SetVectorParameterValueEditorOnly(
+						FMaterialParameterInfo(TEXT("BaseColorFactor")),
+						BaseColorFactor);
+				}
+
+				FString TextureUid;
+				if (TranslatedMatNode->GetTextureParameterValue(TEXT("BaseColorTexture"), TextureUid) &&
+					!TextureUid.IsEmpty())
+				{
+					if (UTexture2D* ExistingTex = ExistingTexturesByTranslatedUid.FindRef(TextureUid))
+					{
+						ExistingMIC->SetTextureParameterValueEditorOnly(
+							FMaterialParameterInfo(TEXT("BaseColorTexture")),
+							ExistingTex);
+					}
+					else
+					{
+						PendingTextureBindingsByTranslatedUid.FindOrAdd(TextureUid).Add(ExistingMIC);
+					}
+				}
+
+				ExistingMIC->PostEditChange();
+			}
+			CopyFactoryUserDefinedAttributesToAssetUserData(MatFactoryNode, ExistingMIC);
+		}
+	}
+#endif
 }
 
 void UOpenSKPPipeline::ExecutePostImportPipeline(
@@ -260,60 +623,36 @@ void UOpenSKPPipeline::ExecutePostImportPipeline(
 		return;
 	}
 
-	if (IInterface_AssetUserData* AssetUserDataIfc = Cast<IInterface_AssetUserData>(CreatedAsset))
+	CopyFactoryUserDefinedAttributesToAssetUserData(FactoryNode, CreatedAsset);
+
+#if WITH_EDITOR
+	if (UTexture2D* CreatedTex = Cast<UTexture2D>(CreatedAsset))
 	{
-		TArray<FInterchangeUserDefinedAttributeInfo> AttrInfos;
-		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(FactoryNode, AttrInfos);
-		if (AttrInfos.Num() > 0)
+		if (const UInterchangeFactoryBaseNode* TexFactoryBase = Cast<UInterchangeFactoryBaseNode>(FactoryNode))
 		{
-			UInterchangeAssetUserData* UserData = AssetUserDataIfc->GetAssetUserData<UInterchangeAssetUserData>();
-			if (!UserData)
+			if (const UInterchangeBaseNode* TranslatedTex =
+				FindTranslatedNodeForFactoryNode(BaseNodeContainer, TexFactoryBase))
 			{
-				UserData = NewObject<UInterchangeAssetUserData>(CreatedAsset);
-				AssetUserDataIfc->AddAssetUserData(UserData);
-			}
-			for (const FInterchangeUserDefinedAttributeInfo& Info : AttrInfos)
-			{
-				FString PayloadKey;
-				if (Info.Type == UE::Interchange::EAttributeTypes::String)
+				if (TArray<TWeakObjectPtr<UMaterialInstanceConstant>>* WaitingMaterials =
+					PendingTextureBindingsByTranslatedUid.Find(TranslatedTex->GetUniqueID()))
 				{
-					FString StrVal;
-					if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
-						FactoryNode,
-						Info.Name,
-						StrVal,
-						PayloadKey))
+					for (const TWeakObjectPtr<UMaterialInstanceConstant>& WeakMIC : *WaitingMaterials)
 					{
-						UserData->MetaData.Add(Info.Name, StrVal);
+						if (UMaterialInstanceConstant* MIC = WeakMIC.Get())
+						{
+							MIC->PreEditChange(nullptr);
+							MIC->SetTextureParameterValueEditorOnly(
+								FMaterialParameterInfo(TEXT("BaseColorTexture")),
+								CreatedTex);
+							MIC->PostEditChange();
+						}
 					}
-				}
-				else if (Info.Type == UE::Interchange::EAttributeTypes::Int32)
-				{
-					int32 IntVal = 0;
-					if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Int32(
-						FactoryNode,
-						Info.Name,
-						IntVal,
-						PayloadKey))
-					{
-						UserData->MetaData.Add(Info.Name, FString::FromInt(IntVal));
-					}
-				}
-				else if (Info.Type == UE::Interchange::EAttributeTypes::Bool)
-				{
-					bool bBoolVal = false;
-					if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
-						FactoryNode,
-						Info.Name,
-						bBoolVal,
-						PayloadKey))
-					{
-						UserData->MetaData.Add(Info.Name, bBoolVal ? TEXT("true") : TEXT("false"));
-					}
+					PendingTextureBindingsByTranslatedUid.Remove(TranslatedTex->GetUniqueID());
 				}
 			}
 		}
 	}
+#endif
 }
 
 UOpenSKPLevelPipeline::UOpenSKPLevelPipeline()
@@ -567,6 +906,8 @@ void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
 				ActorLevel->AddAssetUserData(LevelUserData);
 			}
 			LevelUserData->MetaData.Add(FOpenSKPImporterModule::ManageLayerVisibilityKey, TEXT("true"));
+			const FString ImportedLayerKey = FString(FOpenSKPImporterModule::ImportedLayerKeyPrefix) + SketchUpTag;
+			LevelUserData->MetaData.Add(ImportedLayerKey, TEXT("true"));
 			const FString HiddenLayerKey = FString(FOpenSKPImporterModule::HiddenLayerKeyPrefix) + SketchUpTag;
 			if (bTagHidden)
 			{

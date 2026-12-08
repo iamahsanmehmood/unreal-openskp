@@ -15,6 +15,7 @@ class OPENSKPIMPORTER_API FOpenSKPImporterModule : public IModuleInterface
 {
 public:
 	static constexpr const TCHAR* ManageLayerVisibilityKey = TEXT("OpenSKP.ManageLayerVisibility");
+	static constexpr const TCHAR* ImportedLayerKeyPrefix = TEXT("OpenSKP.ImportedLayer.");
 	static constexpr const TCHAR* HiddenLayerKeyPrefix = TEXT("OpenSKP.HiddenLayer.");
 
 	static FSoftObjectPath GetDefaultPipelinePath();

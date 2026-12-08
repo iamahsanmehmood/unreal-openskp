@@ -6,6 +6,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
+#include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -29,6 +30,7 @@
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "OpenSKPImporterModule.h"
 #include "OpenSKPTranslator.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -789,6 +791,37 @@ bool FOpenSKPTagsSaveUnloadReloadPersistenceTest::RunTest(const FString& Paramet
 	const TArray<AActor*> InitialSpawned = CollectSpawnedActorsInWorld(ImportWorld, PreImportActors);
 	TestEqual(TEXT("Pre-save spawned actor count == 11"), InitialSpawned.Num(), ExpectedNonRootNodes + 1);
 
+	// Create a user-made actor and a user-made Layer ("UserCustomLayer"), then switch that user Layer off
+	// before saving. OpenSKP must persist only layers created by the SketchUp import, so the user's own
+	// hidden layer comes back visible on reopen just as plain Unreal brings user layers back.
+	const FName UserLayerName(TEXT("UserCustomLayer"));
+	const FString UserActorLabel(TEXT("User floor marker"));
+	ULayersSubsystem* PreSaveLayersSub = GEditor->GetEditorSubsystem<ULayersSubsystem>();
+	TestNotNull(TEXT("Pre-save ULayersSubsystem valid"), PreSaveLayersSub);
+	if (!PreSaveLayersSub)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters UserSpawnParams;
+	UserSpawnParams.OverrideLevel = ImportWorld->PersistentLevel;
+	AStaticMeshActor* UserActor = ImportWorld->SpawnActor<AStaticMeshActor>(UserSpawnParams);
+	TestNotNull(TEXT("Spawned user-made actor before SaveMap"), UserActor);
+	if (!UserActor)
+	{
+		return false;
+	}
+	UserActor->SetActorLabel(UserActorLabel, /*bMarkDirty=*/false);
+	TestTrue(
+		TEXT("Added user actor to user-made Layer 'UserCustomLayer'"),
+		PreSaveLayersSub->AddActorToLayer(UserActor, UserLayerName));
+	PreSaveLayersSub->SetLayerVisibility(UserLayerName, false);
+	if (ULayer* UserLayerPreSave = PreSaveLayersSub->GetLayer(UserLayerName))
+	{
+		TestFalse(TEXT("User-made Layer 'UserCustomLayer' is switched off before SaveMap"), UserLayerPreSave->IsVisible());
+	}
+	TestTrue(TEXT("User actor is hidden by switched-off user Layer before SaveMap"), UserActor->IsHiddenEd());
+
 	// 2. Save the level to disk:
 	const bool bSaved = UEditorLoadingAndSavingUtils::SaveMap(ImportWorld, SavedMapAssetPath);
 	TestTrue(TEXT("SaveMap succeeded for imported level"), bSaved);
@@ -796,6 +829,32 @@ bool FOpenSKPTagsSaveUnloadReloadPersistenceTest::RunTest(const FString& Paramet
 	if (!bSaved)
 	{
 		return false;
+	}
+
+	if (const UInterchangeAssetUserData* SavedLevelUserData =
+		ImportWorld->PersistentLevel->GetAssetUserData<UInterchangeAssetUserData>())
+	{
+		const FString ImportedSwitchedOffKey =
+			FString(FOpenSKPImporterModule::ImportedLayerKeyPrefix) + TEXT("Switched off");
+		const FString HiddenSwitchedOffKey =
+			FString(FOpenSKPImporterModule::HiddenLayerKeyPrefix) + TEXT("Switched off");
+		const FString ImportedUserKey =
+			FString(FOpenSKPImporterModule::ImportedLayerKeyPrefix) + UserLayerName.ToString();
+		const FString HiddenUserKey =
+			FString(FOpenSKPImporterModule::HiddenLayerKeyPrefix) + UserLayerName.ToString();
+
+		TestTrue(
+			TEXT("ULevel metadata records imported layer 'Switched off'"),
+			SavedLevelUserData->MetaData.Contains(ImportedSwitchedOffKey));
+		TestTrue(
+			TEXT("ULevel metadata records hidden state for imported layer 'Switched off'"),
+			SavedLevelUserData->MetaData.Contains(HiddenSwitchedOffKey));
+		TestFalse(
+			TEXT("ULevel metadata does NOT mark user-made layer 'UserCustomLayer' as imported"),
+			SavedLevelUserData->MetaData.Contains(ImportedUserKey));
+		TestFalse(
+			TEXT("OnPreSaveWorld does NOT record hidden state for user-made layer 'UserCustomLayer'"),
+			SavedLevelUserData->MetaData.Contains(HiddenUserKey));
 	}
 
 	// 3. Unload the saved level completely by loading a blank map and running GC:
@@ -921,6 +980,37 @@ bool FOpenSKPTagsSaveUnloadReloadPersistenceTest::RunTest(const FString& Paramet
 				LayerObj->IsVisible(),
 				!bExpectedTagHidden);
 		}
+	}
+
+	// Verify user-made Layer ("UserCustomLayer"), which was switched off before saving, comes back visible
+	// on reopen just as plain Unreal normally brings user-created layers back:
+	TestTrue(
+		TEXT("Reloaded ULayersSubsystem contains user-made Layer 'UserCustomLayer'"),
+		LayersSub->IsLayer(UserLayerName));
+	if (ULayer* ReloadedUserLayer = LayersSub->GetLayer(UserLayerName))
+	{
+		TestTrue(
+			TEXT("Reloaded user-made Layer 'UserCustomLayer' comes back visible (not persisted hidden by OpenSKP)"),
+			ReloadedUserLayer->IsVisible());
+	}
+	AActor* ReloadedUserActor = nullptr;
+	for (TActorIterator<AActor> It(ReloadedWorld); It; ++It)
+	{
+		if (AActor* Candidate = *It)
+		{
+			if (Candidate->GetActorLabel() == UserActorLabel)
+			{
+				ReloadedUserActor = Candidate;
+				break;
+			}
+		}
+	}
+	TestNotNull(TEXT("Found reloaded user-made actor 'User floor marker'"), ReloadedUserActor);
+	if (ReloadedUserActor)
+	{
+		TestFalse(
+			TEXT("Reloaded user-made actor on 'UserCustomLayer' comes back visible in editor"),
+			ReloadedUserActor->IsHiddenEd());
 	}
 
 	// Verify exact per-actor editor & game visibility flags after reload:
