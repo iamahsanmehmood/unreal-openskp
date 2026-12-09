@@ -1802,6 +1802,84 @@ void TestReimportDeterminism(const std::filesystem::path& repo_root, TestContext
     }
 }
 
+void TestDamagedFiles(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // SPEC section 11 & tests/damaged/README.md:
+    // Zero-byte, renamed-text, and half-truncated .skp files must fail cleanly without throwing
+    // or crashing, returning ok() == false, plan() == nullptr, and a non-empty library error message.
+    const std::filesystem::path empty_skp = repo_root / "tests" / "damaged" / "empty.skp";
+    const std::filesystem::path text_skp = repo_root / "tests" / "damaged" / "not_a_model.skp";
+    const std::filesystem::path half_skp = repo_root / "tests" / "damaged" / "cut_in_half.skp";
+    const std::filesystem::path garden_skp = repo_root / "tests" / "models" / "garden_studio.skp";
+
+    ctx.Check(std::filesystem::exists(empty_skp), "tests/damaged/empty.skp exists");
+    ctx.Check(std::filesystem::exists(text_skp), "tests/damaged/not_a_model.skp exists");
+    ctx.Check(std::filesystem::exists(half_skp), "tests/damaged/cut_in_half.skp exists");
+    ctx.Check(std::filesystem::exists(garden_skp), "tests/models/garden_studio.skp exists");
+
+    if (std::filesystem::exists(empty_skp)) {
+        ctx.CheckEq(std::filesystem::file_size(empty_skp), static_cast<std::uintmax_t>(0), "empty.skp is 0 bytes");
+    }
+    if (std::filesystem::exists(text_skp)) {
+        ctx.Check(std::filesystem::file_size(text_skp) > 0, "not_a_model.skp is non-empty text");
+    }
+    if (std::filesystem::exists(half_skp) && std::filesystem::exists(garden_skp)) {
+        const auto half_sz = std::filesystem::file_size(half_skp);
+        const auto full_sz = std::filesystem::file_size(garden_skp);
+        ctx.Check(half_sz > 0 && half_sz < full_sz, "cut_in_half.skp is strictly truncated from garden_studio.skp");
+    }
+
+    auto verify_bad_file = [&](const std::filesystem::path& p, const std::string& label) {
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(p));
+        ctx.Check(!loaded.ok(), label + ": ok() == false");
+        ctx.Check(loaded.plan() == nullptr, label + ": plan() == nullptr");
+        const char* err = loaded.error();
+        ctx.Check(err != nullptr && std::string_view(err).size() > 0, label + ": non-empty library error text");
+    };
+
+    verify_bad_file(empty_skp, "tests/damaged/empty.skp");
+    verify_bad_file(text_skp, "tests/damaged/not_a_model.skp");
+    verify_bad_file(half_skp, "tests/damaged/cut_in_half.skp");
+
+    // Also verify freshly generated temporary 0-byte, renamed-text, and truncated .skp files:
+    std::error_code ec;
+    const std::filesystem::path temp_dir = std::filesystem::temp_directory_path(ec) / "openskp_core_damaged_check";
+    std::filesystem::remove_all(temp_dir, ec);
+    std::filesystem::create_directories(temp_dir, ec);
+    if (!ec) {
+        const std::filesystem::path gen_zero = temp_dir / "gen_zero.skp";
+        const std::filesystem::path gen_text = temp_dir / "gen_text.skp";
+        const std::filesystem::path gen_half = temp_dir / "gen_half.skp";
+
+        {
+            std::ofstream out_zero(gen_zero, std::ios::binary);
+        }
+        {
+            std::ofstream out_text(gen_text, std::ios::binary);
+            out_text << "This is plain text renamed to .skp, not a SketchUp model.\n";
+        }
+        {
+            std::ifstream in_full(garden_skp, std::ios::binary);
+            std::vector<char> bytes((std::istreambuf_iterator<char>(in_full)), std::istreambuf_iterator<char>());
+            if (!bytes.empty()) {
+                std::ofstream out_half(gen_half, std::ios::binary);
+                out_half.write(bytes.data(), static_cast<std::streamsize>(bytes.size() / 2));
+            }
+        }
+
+        verify_bad_file(gen_zero, "generated 0-byte .skp");
+        verify_bad_file(gen_text, "generated renamed text .skp");
+        verify_bad_file(gen_half, "generated half-truncated .skp");
+
+        std::filesystem::remove_all(temp_dir, ec);
+    }
+
+    // Confirm valid imports continue working cleanly right after damaged-file failures:
+    const LoadedImportPlan valid_after = LoadedImportPlan::FromFile(PathToUtf8String(garden_skp));
+    ctx.Check(
+        valid_after.ok() && valid_after.plan() != nullptr,
+        "valid garden_studio.skp still loads cleanly after damaged-file failures");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1838,6 +1916,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "reimport_determinism") {
         ran_any = true;
         TestReimportDeterminism(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "damaged_files") {
+        ran_any = true;
+        TestDamagedFiles(repo_root, ctx);
     }
     if (filter == "all" || filter == "names_and_damaged_files") {
         ran_any = true;

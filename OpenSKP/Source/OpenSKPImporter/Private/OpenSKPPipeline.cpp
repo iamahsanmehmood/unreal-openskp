@@ -69,6 +69,23 @@ namespace
 		return FString();
 	}
 
+	bool HasAnyTranslatedNodes(const UInterchangeBaseNodeContainer* Container)
+	{
+		if (!Container)
+		{
+			return false;
+		}
+		bool bFoundTranslatedNode = false;
+		Container->IterateNodes([&bFoundTranslatedNode](const FString&, UInterchangeBaseNode* Node)
+		{
+			if (Node && Node->GetNodeContainerType() != EInterchangeNodeContainerType::FactoryData)
+			{
+				bFoundTranslatedNode = true;
+			}
+		});
+		return bFoundTranslatedNode;
+	}
+
 	const UInterchangeBaseNode* FindTranslatedNodeForFactoryNode(
 		const UInterchangeBaseNodeContainer* Container,
 		const UInterchangeFactoryBaseNode* FactoryNode)
@@ -396,6 +413,13 @@ void UOpenSKPPipeline::ExecutePipeline(
 {
 	PendingTextureBindingsByTranslatedUid.Reset();
 
+	// SPEC section 11: if UOpenSKPTranslator::Translate failed before making any Interchange node,
+	// do not run generic pipeline steps or touch any packages.
+	if (!HasAnyTranslatedNodes(InBaseNodeContainer))
+	{
+		return;
+	}
+
 	const bool bReimport = IsReimportPipelineExecution();
 	if (bReimport)
 	{
@@ -672,6 +696,14 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 	const TArray<UInterchangeSourceData*>& InSourceDatas,
 	const FString& ContentBasePath)
 {
+	// SPEC section 11: when translation failed before emitting any Interchange nodes, skip
+	// UInterchangeGenericLevelPipeline::ExecutePipeline so it does not create an empty
+	// SceneImport_<name> asset or cause ImportScene to report success.
+	if (!HasAnyTranslatedNodes(InBaseNodeContainer))
+	{
+		return;
+	}
+
 	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
 	Super::ExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
 

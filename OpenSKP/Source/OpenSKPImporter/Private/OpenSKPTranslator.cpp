@@ -16,6 +16,7 @@
 #include "InterchangeTextureNode.h"
 #include "Memory/SharedBuffer.h"
 #include "MeshDescription.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
@@ -113,23 +114,36 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 	const TSharedPtr<openskp_unreal::LoadedImportPlan, ESPMode::ThreadSafe> Loaded = EnsurePlanLoaded();
 	if (!Loaded.IsValid() || !Loaded->ok() || Loaded->plan() == nullptr)
 	{
-		const FString ErrorDetail = Loaded.IsValid()
+		const FString SourceFilename = SourceData ? SourceData->GetFilename() : FString();
+		const FString DisplayFilename = SourceFilename.IsEmpty()
+			? TEXT("<unknown>")
+			: FPaths::GetCleanFilename(SourceFilename);
+
+		FString ErrorDetail = Loaded.IsValid()
 			? Utf8ToFString(Loaded->error())
 			: TEXT("Missing Interchange source data for SketchUp file.");
+		// Replace '|' and ':' separators from SkpParseError (" | stage=...") so UE 5.8's
+		// InterchangeAnalytics attribute parser does not treat them as malformed analytic key-value pairs.
+		ErrorDetail.ReplaceInline(TEXT(" | "), TEXT(", "));
+		ErrorDetail.ReplaceInline(TEXT("|"), TEXT(", "));
+		ErrorDetail.ReplaceInline(TEXT(":"), TEXT(" -"));
 
-		const FString FullMsg = FString::Printf(TEXT("Could not read SketchUp file: %s"), *ErrorDetail);
-		UE_LOG(LogOpenSKPTranslator, Error, TEXT("%s"), *FullMsg);
+		const FString FullMsg = FString::Printf(
+			TEXT("Could not read SketchUp file '%s' (%s)"),
+			*DisplayFilename,
+			*ErrorDetail);
 
 		if (Results)
 		{
 			if (UInterchangeResultError_Generic* ErrorResult = Results->Add<UInterchangeResultError_Generic>())
 			{
-				if (SourceData)
-				{
-					ErrorResult->SourceAssetName = SourceData->GetFilename();
-				}
+				ErrorResult->SourceAssetName = SourceFilename;
 				ErrorResult->Text = FText::FromString(FullMsg);
 			}
+		}
+		else
+		{
+			UE_LOG(LogOpenSKPTranslator, Warning, TEXT("%s"), *FullMsg);
 		}
 		return false;
 	}

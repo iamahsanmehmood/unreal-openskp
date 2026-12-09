@@ -251,6 +251,9 @@ Tags with no actors on them do not appear in the Layers panel in 0.1.
 
 **Decided.** In 0.1, importing the same file again updates the meshes, materials and textures in place. It creates no second copies. This needs the translator's node IDs to be the same on every import: build them from the asset names of section 8, never from memory addresses or counters that depend on timing.
 
+- Two different `.skp` files with the same file name imported into the same Content Browser folder share `<file>/` and update any assets whose names match, the same as Unreal's FBX import.
+- When a definition, material or texture is removed from the model between imports, its old asset stays in the folder (Unreal does not delete assets on reimport).
+
 Updating actors already placed in a level is 0.2. Interchange already records a scene import asset (`SceneImport_<model>`) that can do it, but files saved before SketchUp 2021 have no IDs for their placements, so 0.2 needs a stable ID made from the path in the tree (parent, definition, position among its siblings) first.
 
 **Check.** Import the garden model twice. The asset count is the same after the second import.
