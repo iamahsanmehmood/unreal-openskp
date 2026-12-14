@@ -21,7 +21,7 @@ There are two ways in, as for Unreal's own glTF import (**Decided, D-19**):
 | Uses **File → Import Into Level** | The assets, and the placed scene in the open level under one root actor |
 | Drags the file into the Content Browser, or uses **Import** there | The assets only: one mesh per component, never one per placement |
 
-0.1 targets Unreal Engine 5.8, on Windows 11 first and Linux second (D-07, D-11).
+0.1 targets Unreal Engine 5.8 (D-07). Windows 11 is tested by the project. Linux is part of 0.1 too: the core is tested on Linux on every PR, and the editor part is tested by Linux users until a report confirms it (D-11).
 
 ## 2. Scope
 

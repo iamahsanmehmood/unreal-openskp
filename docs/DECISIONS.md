@@ -23,7 +23,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 | D-08 | Interchange as the import system | Decided |
 | D-09 | Unreal (X, Y, Z) cm = SketchUp (x, −y, z) inches × 2.54 | Decided |
 | D-10 | Import front and back triangles as given; never flip or recompute | Decided |
-| D-11 | Windows 11 first, Linux second | Decided |
+| D-11 | Windows 11 first; Linux in 0.1, tested by its users until a report confirms it | Decided |
 | D-12 | Unreal tests run on the developer's PC, not on GitHub | Decided |
 | D-13 | Expected numbers come from OpenSKP, not from Unreal | Decided |
 | D-14 | Private until 0.1, then public | Decided |
@@ -56,9 +56,16 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-10 Front and back as given.** Forum threads about the current tools are full of reversed faces and wrong back materials. OpenSKP already resolves which side shows which material and tests it. Changing that inside the plugin brings the old problems back.
 
-**D-11 Windows 11 first, Linux second.** Windows 11 is what the developer works on, so every test report comes from there first. Linux is second and is part of 0.1, because Epic's route does not serve it at all. macOS is not promised for 0.1, because nobody on the project can test it.
+**D-11 Windows 11 first; Linux in 0.1, tested by its users until a report confirms it.** Windows 11 is what the developer works on, so every test report comes from there. Linux stays in 0.1, because Epic's route does not serve it at all, but nobody on the project has Unreal on Linux, and installing it only for this (well over 100 GB) is kept as a fallback. So for Linux, 0.1 promises what we can prove and says plainly what we cannot:
 
-**D-12 Unreal tests on the developer's PC.** The engine is too large for GitHub's machines, and a private repository has a limited number of minutes. So the proof is the test report, and [TESTING.md](TESTING.md) is strict about it. A second machine with Unreal on the maintainers' side is planned, so that results do not depend on one PC.
+- On every PR, GitHub builds and tests the engine-free core on Linux, also the way Unreal builds it there (clang, libc++, hidden symbols), and checks that every `#include` matches its file's exact letter case. These are the usual reasons a plugin that works on Windows does not build on Linux.
+- The level 2 tests need no display and no GPU, and `tools/run_unreal_tests.py` runs them on Linux with one command. The user guide asks Linux users to run it and send the report through the "Linux test report" issue form.
+- Until the first full passing report arrives, the README and the user guide say that the editor part is not yet confirmed on Linux. After it, they name the report.
+- Pictures (level 3) come from Windows only: the code that decides what is drawn is the same on both systems.
+
+If no Linux report arrives within about a month of the repository going public, the maintainers install Unreal for Linux and run level 2 themselves. macOS is not promised for 0.1, because nobody on the project can test it. *Changed 2026-12-14: before, a full Linux test report was a condition for 0.1.*
+
+**D-12 Unreal tests on the developer's PC.** The engine is too large for GitHub's machines, and a private repository has a limited number of minutes. So the proof is the test report, and [TESTING.md](TESTING.md) is strict about it. For 0.1 the proof is the developer's full report plus the maintainers' review of code and report; 0.1 is released as a preview, and reports from its first users are the check that results do not depend on one PC. *Changed 2026-12-14: before, a second machine with Unreal on the maintainers' side was planned before 0.1.*
 
 **D-13 Expected numbers from OpenSKP.** If the numbers were taken from what Unreal imported, the tests would only prove that the plugin agrees with itself. Taken from the library, they prove the plugin lost nothing on the way.
 
