@@ -1,0 +1,140 @@
+# User Guide
+
+OpenSKP lets you import SketchUp (`.skp`) files directly into the Unreal Engine 5.8 Editor. SketchUp does not need to be installed on your computer.
+
+## Requirements
+
+- **Unreal Engine:** 5.8 (`5.8.x`)
+- **Operating system:**
+  - **Windows 11 (`x64`):** tested in Unreal Engine 5.8 by the project.
+  - **Linux (`x86_64`):** included in `0.1`; the engine-free core is built and tested on Linux on every PR, while **the Unreal Editor part is not yet confirmed on Linux** (see [Linux](#linux) below).
+- **SketchUp file versions:** SketchUp 3 through SketchUp 2027 (read directly through OpenSKP 1.8.0)
+- **Built-in Unreal plugins:** `Interchange` and `InterchangeEditor` (enabled automatically when `OpenSKP` is enabled)
+
+## Install
+
+1. Close the Unreal Editor if your project is open.
+2. Copy the `OpenSKP` folder from this repository (or from a release archive) into your Unreal project's `Plugins` folder so that this file exists:
+   ```text
+   <YourProject>/Plugins/OpenSKP/OpenSKP.uplugin
+   ```
+   If your project does not have a `Plugins` folder next to its `.uproject` file yet, create one.
+3. Open `<YourProject>.uproject` in Unreal Engine 5.8.
+   - If the plugin has not been compiled for your platform or engine patch yet, accept Unreal's prompt to build `OpenSKP` (on Windows this uses Visual Studio 2022 or newer with the C++ desktop/game workload; on Linux it uses the Clang toolchain bundled inside Unreal Engine 5.8).
+   - You can also build from a terminal without opening the editor window:
+     - **Windows:**
+       ```powershell
+       "<UE_5.8>\Engine\Build\BatchFiles\Build.bat" UnrealEditor Win64 Development -Project="<YourProject>.uproject" -Plugin="<YourProject>\Plugins\OpenSKP\OpenSKP.uplugin" -WaitMutex -NoHotReload
+       ```
+     - **Linux:**
+       ```bash
+       "<UE_5.8>/Engine/Build/BatchFiles/Linux/Build.sh" UnrealEditor Linux Development -Project="<YourProject>.uproject" -Plugin="<YourProject>/Plugins/OpenSKP/OpenSKP.uplugin" -WaitMutex -NoHotReload
+       ```
+4. In the Unreal Editor, open **Edit → Plugins**, look under **Importers**, and verify **OpenSKP** is enabled.
+
+## Both ways in
+
+OpenSKP uses Unreal's Interchange import system. Like Unreal's own glTF importer, there are two ways to import a `.skp` file depending on whether you want the whole model placed in your open level or only the reusable assets:
+
+| How you import | What Unreal creates |
+| --- | --- |
+| **File → Import Into Level…** | All Static Meshes, Material Instances, and Textures under `<ChosenFolder>/<FileName>/` (plus `SceneImport_<FileName>`), **and** the complete placed actor hierarchy in the open level under one root actor named after the file. |
+| **Content Browser** (drag a `.skp` file into a folder, or click **Add / Import**) | The Static Meshes, Material Instances, and Textures under `<ChosenFolder>/<FileName>/` **only** — one Static Mesh per component or group, never one per placement — without spawning actors in the open level. |
+
+In the Interchange import dialog, **OpenSKP Pipeline** locks the geometry settings (`Bake Meshes` off, `Recompute Normals` off, `Keep Sections Separate` on, `Remove Degenerates` off, `Build Nanite` off) so project defaults cannot accidentally duplicate meshes or flip faces. Click **Import** to finish.
+
+### Asset folder layout
+
+Importing `garden_studio.skp` into `/Game/Imports` organises its assets under one folder named after the file:
+
+```text
+/Game/Imports/garden_studio/
+  StaticMeshes/      one Static Mesh per component definition or group (plus loose root faces, if any)
+  Materials/         Material Instances of OpenSKP's six shipped parent materials
+  Textures/          one Texture2D per unique embedded image
+  SceneImport_garden_studio   created by Import Into Level
+```
+
+## What is imported
+
+### Size and direction
+
+- SketchUp models are converted from inches (`Z` up, right-handed) to Unreal centimetres (`Z` up, left-handed), flipping the `Y` axis so the model is the right size, the right way up, not mirrored, and aligned to `0.0 cm` with Epic's Datasmith SketchUp route.
+
+### Components, groups, and meshes
+
+- **Shared Static Meshes:** Each distinct component definition or group becomes one Static Mesh asset and is reused for every placement of that component (for example, 40 deck boards share 1 `Deck_board` Static Mesh).
+- **Painted instances:** If two placements of the same component inherit different materials in SketchUp, OpenSKP creates separate mesh variants so each placement shows its own material.
+- **Loose geometry:** Faces drawn directly in the root of the model (outside any component or group) become one Static Mesh named after the `.skp` file.
+- **Normals, edges, and UVs:** Vertex normals, hard and soft edges, and texture coordinates come directly from the `.skp` file without recomputation. Material slots on each mesh are ordered A to Z by material asset name.
+- **Collision, lightmap UVs, and Nanite:** Unreal's standard Static Mesh defaults are used for collision and lightmap UVs, and Nanite is turned off by default (you can enable Nanite afterwards on any imported Static Mesh in Unreal).
+
+### Materials and textures
+
+- **Material Instances:** Every SketchUp material imports as a Material Instance of one of six parent materials shipped with the plugin in `/OpenSKP/Materials/` (`M_OpenSKP_Opaque`, `M_OpenSKP_Masked`, `M_OpenSKP_Translucent`, and their `_TwoSided` counterparts).
+- **Colours and transparency:** SketchUp's sRGB colours are converted to linear RGB for Unreal's `BaseColorFactor` parameter. Materials with opacity below `1.0` use a translucent parent material; opaque textured materials use a masked parent material (alpha clip `0.5`) so PNG cutouts work automatically.
+- **Embedded textures:** Images stored inside the `.skp` file are decoded once per unique image into `Textures/`. SketchUp's tile dimensions are already baked into the UV coordinates, and the vertical coordinate is converted (`1 − V`) to match Unreal's top-left texture sampling. Colorized SketchUp textures apply their tint through `BaseColorFactor`.
+- **Unpainted faces:** Faces with no material assigned use SketchUp's style front and back face colours under the asset name `Default` (and `Default_2` when both unpainted front and back materials are needed).
+
+### Front and back of faces
+
+- When a face looks the same on both sides, its Material Instance uses a **Two Sided** parent material.
+- When a face has a different material painted on its back side, the back side is imported as real triangles facing the opposite direction in its own material section, so the model looks like SketchUp from both sides without flipping faces.
+
+### Hierarchy and names
+
+- **Outliner hierarchy:** **File → Import Into Level…** places one root actor named after the `.skp` file, with every component instance and group parented under it at its local transform (including nested levels, non-uniform scale, mirrored/negative-scale placements, and empty container groups).
+- **Clean actor labels:** Outliner actor labels keep the exact SketchUp instance or group name, including spaces, without adding numeric suffixes (40 `Deck board` placements are all labelled `Deck board`).
+- **Asset names and metadata:** Unreal asset names replace characters that Unreal packages do not allow (such as spaces or `/`) with `_`, adding `_2`, `_3` in a deterministic order when two distinct items share a sanitized name. The original unmodified SketchUp name is stored on imported assets and actors as the Interchange user-defined attribute `OpenSKP.SketchUpName`.
+
+### Tags and hidden things
+
+- **Tags become actor Layers:** A SketchUp tag on a component instance or group adds the placed actor to an Unreal **Layer** with the same name (visible in **Window → Layers**).
+- **Nothing hidden is discarded:** Hidden instances, children of hidden groups, and actors on switched-off tags are all imported as hidden in both the editor and game, and stay hidden when the level is saved and reopened:
+  - **Switched-off SketchUp tag:** Toggle the Layer back on in **Window → Layers** to show its actors in the editor, and clear **Actor Hidden In Game** in the **Details** panel to show them in game.
+  - **Hidden component or group instance:** Click the eye icon in the **Outliner** (and clear `Hidden in Editor` / `bHiddenEd` in **Details** if saving the level) to show it in the editor, and clear **Actor Hidden In Game** in **Details** to show it in game.
+- Hidden individual faces inside a mesh are omitted (OpenSKP's default). Tags with zero placed actors on them are not added to the Layers panel in `0.1`.
+
+### Importing again (reimport)
+
+- Importing the same `.skp` file again into the same Content Browser folder — or right-clicking an imported Static Mesh, Material Instance, or Texture and choosing **Reimport** — updates existing meshes, materials, and textures in place without creating duplicate copies.
+
+### Damaged files
+
+- If a `.skp` file is empty, truncated, or not a valid SketchUp model, OpenSKP reports one clear error in **Window → Developer Tools → Message Log → Interchange** with the file name and OpenSKP's error message, leaves no assets (and no `SceneImport_` asset) or actors behind, and keeps the editor running.
+
+## Linux
+
+Linux is part of `0.1` (`D-11`). On every pull request, GitHub builds and tests the engine-free `OpenSKPCore` module on Linux — both with GCC and with Clang, `-stdlib=libc++`, and `-fvisibility=hidden` (matching how Unreal Engine builds plugins on Linux) — and verifies that every `#include "..."` matches its file's exact letter case.
+
+**The Unreal Editor part is not yet confirmed on Linux.** Nobody on the project currently has Unreal Engine 5.8 installed on Linux, so we ask Linux users with Unreal Engine 5.8 to run the automated test suite and send in the report.
+
+From a clone of this repository (run as a normal non-root user; no display or GPU is needed because the tests run with `-nullrhi`), **one command** compiles the plugin and runs all Level 2 Unreal automation tests:
+
+```bash
+python3 tools/run_unreal_tests.py --ue-root "<UE_5.8>"
+```
+
+(Optional) To also run the standalone Level 1 C++ core tests first:
+
+```bash
+cmake -S core-tests -B core-tests/build -DCMAKE_BUILD_TYPE=Release
+cmake --build core-tests/build --parallel
+ctest --test-dir core-tests/build --output-on-failure
+```
+
+**Where to send the report:** Open a new issue using the **[Linux test report](../.github/ISSUE_TEMPLATE/linux-test-report.md)** template (`Issues → New issue → Linux test report`) and attach `build/unreal_report/index.json` (plus `build/unreal_report/UnrealAutomation.log` if anything failed). Once the first full passing report arrives, this section and `README.md` will link to it.
+
+## Known limits in 0.1
+
+- **Editor import only:** `0.1` imports `.skp` files in the Unreal Editor. Exporting from Unreal to `.skp` and loading `.skp` files at game runtime are not part of `0.1`.
+- **Platforms and engine version:** Targets **Unreal Engine 5.8** on **Windows 11** and **Linux** (with the Unreal Editor part on Linux awaiting user confirmation as noted above). macOS and older Unreal 5.x releases are not included in `0.1`.
+- **Placed actors on reimport:** Re-running **Import Into Level…** updates the Static Mesh, Material Instance, and Texture assets in place and spawns a new actor tree. Updating already-placed level actors in place is planned for `0.2`.
+- **Removed items and same-named files:** If you delete a component, material, or texture in SketchUp and reimport, Unreal keeps the previously created asset in the folder rather than deleting it. Importing two different `.skp` files that have the same file name into the same Content Browser folder shares `<FileName>/` and updates any assets whose names match (matching Unreal's FBX import behaviour).
+- **SketchUp features not imported in `0.1`:**
+  - Saved SketchUp scenes/pages as Unreal cameras (planned after `0.1`, including orthographic cameras)
+  - Standalone loose edges, construction lines, and curves that do not bound a face
+  - Text labels, dimensions, and section planes
+  - SketchUp attribute dictionaries / Dynamic Component metadata
+  - Automatic Instanced Static Mesh (`ISM` / `HISM`) batching for repeated copies
+- **Upstream OpenSKP 1.8.0 notes:** The plugin follows what OpenSKP 1.8.0 reads from the `.skp` file (for example, material opacity flags on certain synthetic writer files tracked in `iamahsanmehmood/openskp#837`).

@@ -1880,6 +1880,39 @@ void TestDamagedFiles(const std::filesystem::path& repo_root, TestContext& ctx) 
         "valid garden_studio.skp still loads cleanly after damaged-file failures");
 }
 
+void TestAllTestModels(const std::filesystem::path& repo_root, TestContext& ctx) {
+    const std::vector<std::string> stems = {
+        "garden_studio",
+        "garden_studio_su2017",
+        "garden_studio_su2025",
+        "hidden_tags",
+        "mirrored_scaled",
+        "nested_levels",
+        "two_sided",
+        "unpainted",
+    };
+
+    for (const std::string& stem : stems) {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / (stem + ".json");
+
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            continue;
+        }
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(
+            loaded.ok() && loaded.plan() != nullptr,
+            "[" + stem + "] LoadedImportPlan::FromFile succeeded: " + std::string(loaded.error()));
+        if (!loaded.ok() || loaded.plan() == nullptr) {
+            continue;
+        }
+
+        VerifyPlanAgainstExpectedJson(stem, *loaded.plan(), expected, ctx);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1924,6 +1957,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "names_and_damaged_files") {
         ran_any = true;
         TestNamesAndDamagedFiles(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "all_test_models") {
+        ran_any = true;
+        TestAllTestModels(repo_root, ctx);
     }
 
     if (!ran_any) {

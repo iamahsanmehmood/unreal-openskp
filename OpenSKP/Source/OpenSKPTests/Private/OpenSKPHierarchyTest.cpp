@@ -1101,3 +1101,249 @@ bool FOpenSKPHierarchyMirroredScaledTest::RunTest(const FString& Parameters)
 	TempWorld->DestroyWorld(/*bInformEngineOfWorld=*/false);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOpenSKPAllModelsSceneImportTest,
+	"OpenSKP.AllModels.SceneImportMatchesExpected",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOpenSKPAllModelsSceneImportTest::RunTest(const FString& Parameters)
+{
+	const TCHAR* ModelStems[] = {
+		TEXT("garden_studio"),
+		TEXT("garden_studio_su2017"),
+		TEXT("garden_studio_su2025"),
+		TEXT("hidden_tags"),
+		TEXT("mirrored_scaled"),
+		TEXT("nested_levels"),
+		TEXT("two_sided"),
+		TEXT("unpainted"),
+	};
+
+	for (const TCHAR* StemLiteral : ModelStems)
+	{
+		const FString ModelStem(StemLiteral);
+		const FString SkpPath = FindHierarchyRepoFile(FString::Printf(TEXT("tests/models/%s.skp"), *ModelStem));
+		const FString JsonPath = FindHierarchyRepoFile(FString::Printf(TEXT("tests/expected/%s.json"), *ModelStem));
+		TestFalse(FString::Printf(TEXT("[%s] located .skp file"), *ModelStem), SkpPath.IsEmpty());
+		TestFalse(FString::Printf(TEXT("[%s] located expected .json file"), *ModelStem), JsonPath.IsEmpty());
+		if (SkpPath.IsEmpty() || JsonPath.IsEmpty())
+		{
+			continue;
+		}
+
+		TSharedPtr<FJsonObject> ExpectedRoot;
+		if (!LoadHierarchyExpectedJson(*this, JsonPath, ExpectedRoot))
+		{
+			continue;
+		}
+
+		const TSharedPtr<FJsonObject>* CountsObjPtr = nullptr;
+		if (!ExpectedRoot->TryGetObjectField(TEXT("counts"), CountsObjPtr) || !CountsObjPtr || !CountsObjPtr->IsValid())
+		{
+			AddError(FString::Printf(TEXT("[%s] expected JSON missing 'counts'"), *ModelStem));
+			continue;
+		}
+		const int32 ExpectedSections = static_cast<int32>((*CountsObjPtr)->GetIntegerField(TEXT("mesh_sections")));
+		const int32 ExpectedTriangles = static_cast<int32>((*CountsObjPtr)->GetIntegerField(TEXT("triangles")));
+
+		const FTCHARToUTF8 Utf8SkpPath(*SkpPath);
+		const openskp_unreal::LoadedImportPlan LoadedPlan =
+			openskp_unreal::LoadedImportPlan::FromFile(
+				std::string_view(Utf8SkpPath.Get(), static_cast<std::size_t>(Utf8SkpPath.Length())));
+		TestTrue(FString::Printf(TEXT("[%s] LoadedImportPlan::FromFile ok"), *ModelStem), LoadedPlan.ok());
+		if (!LoadedPlan.ok() || LoadedPlan.plan() == nullptr)
+		{
+			continue;
+		}
+		const openskp_unreal::ImportPlan& Plan = *LoadedPlan.plan();
+
+		const FString WorldName = FString::Printf(TEXT("OpenSKPAllModelsWorld_%s"), *ModelStem);
+		UWorld* ModelWorld = UWorld::CreateWorld(
+			EWorldType::Editor,
+			/*bInformEngineOfWorld=*/false,
+			FName(*WorldName));
+		TestNotNull(FString::Printf(TEXT("[%s] created isolated test world"), *ModelStem), ModelWorld);
+		if (!ModelWorld)
+		{
+			continue;
+		}
+
+		const FString BaseContentPath = FString::Printf(TEXT("/Game/OpenSKPTests/AllModels/%s"), *ModelStem);
+		FSceneImportVerificationResult Result;
+		VerifySceneImportHierarchyBoundsAndAttributes(
+			*this,
+			ModelWorld,
+			ModelStem,
+			SkpPath,
+			JsonPath,
+			BaseContentPath,
+			Result);
+
+		// Verify StaticMesh sections, triangles, slot materials, and placed actor counts:
+		TMap<UStaticMesh*, int32> PlacedCountByMesh;
+		for (AActor* Actor : Result.SpawnedActors)
+		{
+			if (AStaticMeshActor* MeshActor = Cast<AStaticMeshActor>(Actor))
+			{
+				if (UStaticMeshComponent* Comp = MeshActor->GetStaticMeshComponent())
+				{
+					if (UStaticMesh* SM = Comp->GetStaticMesh())
+					{
+						PlacedCountByMesh.FindOrAdd(SM) += 1;
+					}
+				}
+			}
+		}
+
+		int32 TotalActualSections = 0;
+		int32 TotalActualTriangles = 0;
+		for (const openskp_unreal::PlannedMesh& PM : Plan.meshes)
+		{
+			const FString MeshAssetName = HierarchyTestUtf8ToFString(PM.asset_name);
+			UStaticMesh* SM = Result.MeshesByName.FindRef(MeshAssetName);
+			TestNotNull(FString::Printf(TEXT("[%s] found StaticMesh '%s'"), *ModelStem, *MeshAssetName), SM);
+			if (!SM)
+			{
+				continue;
+			}
+			TestEqual(
+				FString::Printf(TEXT("[%s] mesh '%s' placed actor count"), *ModelStem, *MeshAssetName),
+				PlacedCountByMesh.FindRef(SM),
+				static_cast<int32>(PM.placed_count));
+
+			if (const FMeshDescription* MeshDesc = SM->GetMeshDescription(0))
+			{
+				const int32 SecCount = MeshDesc->PolygonGroups().Num();
+				const int32 TriCount = MeshDesc->Triangles().Num();
+				TotalActualSections += SecCount;
+				TotalActualTriangles += TriCount;
+				TestEqual(
+					FString::Printf(TEXT("[%s] mesh '%s' section count"), *ModelStem, *MeshAssetName),
+					SecCount,
+					static_cast<int32>(PM.sections.size()));
+				TestEqual(
+					FString::Printf(TEXT("[%s] mesh '%s' triangle count"), *ModelStem, *MeshAssetName),
+					TriCount,
+					static_cast<int32>(PM.triangle_count));
+			}
+
+			const TArray<FStaticMaterial>& StaticMats = SM->GetStaticMaterials();
+			TestEqual(
+				FString::Printf(TEXT("[%s] mesh '%s' material slot count"), *ModelStem, *MeshAssetName),
+				StaticMats.Num(),
+				static_cast<int32>(PM.sections.size()));
+			for (int32 SlotIdx = 0; SlotIdx < FMath::Min(StaticMats.Num(), static_cast<int32>(PM.sections.size())); ++SlotIdx)
+			{
+				const openskp_unreal::PlannedSection& PSec = PM.sections[static_cast<std::size_t>(SlotIdx)];
+				if (PSec.material_index < Plan.materials.size())
+				{
+					const FString ExpectedMatAssetName =
+						HierarchyTestUtf8ToFString(Plan.materials[PSec.material_index].asset_name);
+					UMaterialInstanceConstant* ExpectedMIC = Result.MaterialsByName.FindRef(ExpectedMatAssetName);
+					TestTrue(
+						FString::Printf(TEXT("[%s] mesh '%s' slot %d material == '%s'"), *ModelStem, *MeshAssetName, SlotIdx, *ExpectedMatAssetName),
+						ExpectedMIC != nullptr && StaticMats[SlotIdx].MaterialInterface == ExpectedMIC);
+				}
+			}
+		}
+		TestEqual(FString::Printf(TEXT("[%s] total mesh sections"), *ModelStem), TotalActualSections, ExpectedSections);
+		TestEqual(FString::Printf(TEXT("[%s] total mesh triangles"), *ModelStem), TotalActualTriangles, ExpectedTriangles);
+
+		// Verify MaterialInstance TwoSided, linear BaseColorFactor, and BaseColorTexture bindings:
+		for (const openskp_unreal::PlannedMaterial& PM : Plan.materials)
+		{
+			const FString MatAssetName = HierarchyTestUtf8ToFString(PM.asset_name);
+			UMaterialInstanceConstant* MIC = Result.MaterialsByName.FindRef(MatAssetName);
+			TestNotNull(FString::Printf(TEXT("[%s] found MaterialInstance '%s'"), *ModelStem, *MatAssetName), MIC);
+			if (!MIC)
+			{
+				continue;
+			}
+			TestEqual(
+				FString::Printf(TEXT("[%s] material '%s' IsTwoSided"), *ModelStem, *MatAssetName),
+				MIC->IsTwoSided(),
+				PM.double_sided);
+
+			FLinearColor ActualFactor(0.0f, 0.0f, 0.0f, 0.0f);
+			TestTrue(
+				FString::Printf(TEXT("[%s] material '%s' BaseColorFactor set"), *ModelStem, *MatAssetName),
+				MIC->GetVectorParameterValue(FMaterialParameterInfo(TEXT("BaseColorFactor")), ActualFactor));
+			const FLinearColor ExpectedLinear(
+				PM.base_color_linear[0],
+				PM.base_color_linear[1],
+				PM.base_color_linear[2],
+				PM.base_color_linear[3]);
+			TestTrue(
+				FString::Printf(TEXT("[%s] material '%s' BaseColorFactor matches plan"), *ModelStem, *MatAssetName),
+				ActualFactor.Equals(ExpectedLinear, 1e-4f));
+
+			if (PM.texture_index.has_value() && *PM.texture_index < Plan.textures.size())
+			{
+				const FString TexAssetName =
+					HierarchyTestUtf8ToFString(Plan.textures[*PM.texture_index].asset_name);
+				UTexture2D* ExpectedTex = Result.TexturesByName.FindRef(TexAssetName);
+				UTexture* ActualTex = nullptr;
+				TestTrue(
+					FString::Printf(TEXT("[%s] material '%s' BaseColorTexture set"), *ModelStem, *MatAssetName),
+					MIC->GetTextureParameterValue(FMaterialParameterInfo(TEXT("BaseColorTexture")), ActualTex));
+				TestTrue(
+					FString::Printf(TEXT("[%s] material '%s' BaseColorTexture == '%s'"), *ModelStem, *MatAssetName, *TexAssetName),
+					ExpectedTex != nullptr && ActualTex == ExpectedTex);
+			}
+		}
+
+		// Verify Texture2D decoded source art validity:
+		for (const openskp_unreal::PlannedTexture& PT : Plan.textures)
+		{
+			const FString TexAssetName = HierarchyTestUtf8ToFString(PT.asset_name);
+			UTexture2D* Tex = Result.TexturesByName.FindRef(TexAssetName);
+			TestNotNull(FString::Printf(TEXT("[%s] found Texture2D '%s'"), *ModelStem, *TexAssetName), Tex);
+			if (Tex)
+			{
+				TestTrue(
+					FString::Printf(TEXT("[%s] texture '%s' has decoded source dimensions > 0"), *ModelStem, *TexAssetName),
+					Tex->Source.GetSizeX() > 0 && Tex->Source.GetSizeY() > 0);
+			}
+		}
+
+		// Verify actor Layer counts against expected["tags"]:
+		const TArray<TSharedPtr<FJsonValue>>* ExpectedTagsPtr = nullptr;
+		if (ExpectedRoot->TryGetArrayField(TEXT("tags"), ExpectedTagsPtr) && ExpectedTagsPtr)
+		{
+			TMap<FName, int32> ActorsPerLayer;
+			for (AActor* Actor : Result.SpawnedActors)
+			{
+				if (Actor == Result.RootActor)
+				{
+					continue;
+				}
+				for (const FName& LayerName : Actor->Layers)
+				{
+					ActorsPerLayer.FindOrAdd(LayerName) += 1;
+				}
+			}
+
+			for (const TSharedPtr<FJsonValue>& TagVal : *ExpectedTagsPtr)
+			{
+				const TSharedPtr<FJsonObject> TagObj = TagVal->AsObject();
+				if (!TagObj.IsValid())
+				{
+					continue;
+				}
+				const FString TagName = TagObj->GetStringField(TEXT("name"));
+				const int32 ExpectedNodeCount = static_cast<int32>(TagObj->GetIntegerField(TEXT("nodes")));
+				const int32 ActualLayerCount = ActorsPerLayer.FindRef(FName(*TagName));
+				TestEqual(
+					FString::Printf(TEXT("[%s] tag '%s' actor count"), *ModelStem, *TagName),
+					ActualLayerCount,
+					ExpectedNodeCount);
+			}
+		}
+
+		ClearHierarchyDirtyPackages(BaseContentPath);
+		ModelWorld->DestroyWorld(/*bInformEngineOfWorld=*/false);
+	}
+
+	return true;
+}

@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -17,11 +19,13 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-UPLUGIN_PATH = REPO_ROOT / "OpenSKP" / "OpenSKP.uplugin"
+PLUGIN_DIR = REPO_ROOT / "OpenSKP"
+UPLUGIN_PATH = PLUGIN_DIR / "OpenSKP.uplugin"
 DEFAULT_HOST_DIR = REPO_ROOT / "build" / "unreal_host"
 DEFAULT_REPORT_DIR = REPO_ROOT / "build" / "unreal_report"
 HOST_UPROJECT_NAME = "OpenSKPHost.uproject"
 REPORT_MARKER_NAME = ".openskp-unreal-report"
+WINDOWS_DRIVE_PATH_RE = re.compile(r"^[A-Za-z]:[/\\]")
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,15 @@ def _write_if_changed(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+def _default_system_name() -> str:
+    return "Windows" if os.name == "nt" else "Linux"
+
+
+def _default_geteuid() -> int | None:
+    geteuid = getattr(os, "geteuid", None)
+    return int(geteuid()) if callable(geteuid) else None
+
+
 def resolve_ue_root(explicit: str | None, env: Mapping[str, str] | None = None) -> Path:
     """Resolve the Unreal Engine 5.8 root from --ue-root or UE_ROOT."""
     environ = os.environ if env is None else env
@@ -56,6 +69,93 @@ def resolve_ue_root(explicit: str | None, env: Mapping[str, str] | None = None) 
             f"Unreal Engine installation not found at '{ue_root}' (missing Engine/Build/Build.version)."
         )
     return ue_root
+
+
+def build_script_path(ue_root: Path, system_name: str | None = None) -> Path:
+    sys_name = _default_system_name() if system_name is None else system_name
+    if sys_name == "Windows":
+        return ue_root / "Engine" / "Build" / "BatchFiles" / "Build.bat"
+    return ue_root / "Engine" / "Build" / "BatchFiles" / "Linux" / "Build.sh"
+
+
+def editor_cmd_path(ue_root: Path, system_name: str | None = None) -> Path:
+    sys_name = _default_system_name() if system_name is None else system_name
+    if sys_name == "Windows":
+        return ue_root / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
+    return ue_root / "Engine" / "Binaries" / "Linux" / "UnrealEditor-Cmd"
+
+
+def validate_ue_environment(
+    ue_root: Path,
+    *,
+    skip_build: bool = False,
+    build_only: bool = False,
+    system_name: str | None = None,
+    geteuid_fn: Callable[[], int | None] = _default_geteuid,
+    is_executable_fn: Callable[[Path], bool] | None = None,
+) -> None:
+    """Check platform binaries, executable bits, and non-root user on Linux."""
+    sys_name = _default_system_name() if system_name is None else system_name
+    check_exec = (lambda p: os.access(p, os.X_OK)) if is_executable_fn is None else is_executable_fn
+
+    if sys_name == "Linux" and not build_only and geteuid_fn() == 0:
+        raise ValueError(
+            "UnrealEditor-Cmd refuses to run as root on Linux. "
+            "Run tools/run_unreal_tests.py as a normal non-root user."
+        )
+
+    if not skip_build:
+        bscript = build_script_path(ue_root, sys_name)
+        if not bscript.is_file():
+            raise ValueError(f"Unreal build script not found at '{bscript}'.")
+        if sys_name == "Linux" and not check_exec(bscript):
+            raise ValueError(
+                f"Unreal build script is not executable: '{bscript}' (run: chmod +x '{bscript}')."
+            )
+
+    if not build_only:
+        ecmd = editor_cmd_path(ue_root, sys_name)
+        if not ecmd.is_file():
+            raise ValueError(
+                f"UnrealEditor-Cmd binary not found at '{ecmd}' "
+                f"(make sure Unreal Engine 5.8 for {sys_name} is installed)."
+            )
+        if sys_name == "Linux" and not check_exec(ecmd):
+            raise ValueError(
+                f"UnrealEditor-Cmd is not executable: '{ecmd}' (run: chmod +x '{ecmd}')."
+            )
+
+
+def clean_stale_cross_platform_build_rules(
+    plugin_dir: Path = PLUGIN_DIR,
+    system_name: str | None = None,
+) -> bool:
+    """Remove Intermediate/Build/BuildRules if its manifest paths came from another OS."""
+    sys_name = _default_system_name() if system_name is None else system_name
+    rules_dir = plugin_dir / "Intermediate" / "Build" / "BuildRules"
+    manifest = rules_dir / "OpenSKPModuleRulesManifest.json"
+    if not manifest.is_file():
+        return False
+
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return False
+
+    source_files = data.get("SourceFiles", [])
+    if not isinstance(source_files, list) or not source_files:
+        return False
+
+    first_path = str(source_files[0])
+    is_windows_manifest = bool(WINDOWS_DRIVE_PATH_RE.match(first_path))
+    is_posix_manifest = first_path.startswith("/")
+    mismatch = (sys_name == "Linux" and is_windows_manifest) or (
+        sys_name == "Windows" and is_posix_manifest
+    )
+    if mismatch:
+        shutil.rmtree(rules_dir)
+        return True
+    return False
 
 
 def ensure_host_project(host_dir: Path, repo_root: Path = REPO_ROOT) -> Path:
@@ -134,10 +234,6 @@ def prepare_report_dir(report_dir: Path) -> Path:
     return report_dir
 
 
-def _default_system_name() -> str:
-    return "Windows" if os.name == "nt" else "Linux"
-
-
 def build_plugin_command(
     ue_root: Path,
     uproject: Path,
@@ -146,12 +242,8 @@ def build_plugin_command(
 ) -> list[str]:
     """Construct the UnrealBuildTool command to compile the OpenSKP plugin."""
     sys_name = _default_system_name() if system_name is None else system_name
-    if sys_name == "Windows":
-        build_script = ue_root / "Engine" / "Build" / "BatchFiles" / "Build.bat"
-        target_platform = "Win64"
-    else:
-        build_script = ue_root / "Engine" / "Build" / "BatchFiles" / "Linux" / "Build.sh"
-        target_platform = "Linux"
+    build_script = build_script_path(ue_root, sys_name)
+    target_platform = "Win64" if sys_name == "Windows" else "Linux"
 
     return [
         str(build_script),
@@ -174,10 +266,7 @@ def automation_run_command(
 ) -> list[str]:
     """Construct the headless UnrealEditor-Cmd command specified in docs/TESTING.md."""
     sys_name = _default_system_name() if system_name is None else system_name
-    if sys_name == "Windows":
-        editor_cmd = ue_root / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
-    else:
-        editor_cmd = ue_root / "Engine" / "Binaries" / "Linux" / "UnrealEditor-Cmd"
+    editor_cmd = editor_cmd_path(ue_root, sys_name)
 
     log_path = report_dir / "UnrealAutomation.log"
     return [
@@ -194,8 +283,16 @@ def automation_run_command(
     ]
 
 
+def format_command_for_display(cmd: Sequence[str], system_name: str | None = None) -> str:
+    """Format a command list so copy-pasting the printed line works in POSIX shells."""
+    sys_name = _default_system_name() if system_name is None else system_name
+    if sys_name == "Windows":
+        return " ".join(cmd)
+    return shlex.join(cmd)
+
+
 def evaluate_report(report_json: Path) -> tuple[ReportSummary, list[str]]:
-    """Read Unreal's UTF-8-BOM index.json report and determine pass/fail status."""
+    """Read Unreal's index.json report (with or without UTF-8 BOM) and determine pass/fail."""
     if not report_json.is_file():
         raise FileNotFoundError(f"Automation report file was not created: {report_json}")
 
@@ -265,8 +362,17 @@ def main(
     )
     args = parser.parse_args(argv)
 
+    sys_name = _default_system_name()
+
     try:
         ue_root = resolve_ue_root(args.ue_root)
+        if run_cmd_fn is subprocess.run:
+            validate_ue_environment(
+                ue_root,
+                skip_build=args.skip_build,
+                build_only=args.build_only,
+                system_name=sys_name,
+            )
         host_dir = Path(args.host_dir).resolve()
         uproject = ensure_host_project(host_dir)
         report_dir = Path(args.report_dir).resolve()
@@ -277,8 +383,9 @@ def main(
         return 2
 
     if not args.skip_build:
-        build_cmd = build_plugin_command(ue_root, uproject)
-        print("Building plugin:", " ".join(build_cmd), flush=True)
+        clean_stale_cross_platform_build_rules(PLUGIN_DIR, system_name=sys_name)
+        build_cmd = build_plugin_command(ue_root, uproject, system_name=sys_name)
+        print("Building plugin:", format_command_for_display(build_cmd, sys_name), flush=True)
         try:
             build_res = run_cmd_fn(build_cmd)
         except OSError as exc:
@@ -291,8 +398,10 @@ def main(
     if args.build_only:
         return 0
 
-    run_cmd = automation_run_command(ue_root, uproject, report_dir, args.test_filter)
-    print("Running automation tests:", " ".join(run_cmd), flush=True)
+    run_cmd = automation_run_command(
+        ue_root, uproject, report_dir, args.test_filter, system_name=sys_name
+    )
+    print("Running automation tests:", format_command_for_display(run_cmd, sys_name), flush=True)
     try:
         run_res = run_cmd_fn(run_cmd)
     except OSError as exc:
@@ -300,11 +409,12 @@ def main(
         return 1
 
     report_json = report_dir / "index.json"
+    log_path = report_dir / "UnrealAutomation.log"
     try:
         summary, detail_lines = evaluate_report(report_json)
     except (FileNotFoundError, json.JSONDecodeError, OSError) as exc:
         print(
-            f"FAIL  {exc} (UnrealEditor-Cmd exit code {run_res.returncode})",
+            f"FAIL  {exc} (UnrealEditor-Cmd exit code {run_res.returncode}; log: {log_path})",
             file=sys.stderr,
         )
         return 1

@@ -23,10 +23,32 @@ else()
   set_source_files_properties(${OPENSKP_CORE_OWN_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 endif()
 
-add_library(OpenSKPCore STATIC
-  ${OPENSKP_CORE_OWN_SOURCES}
-  ${OPENSKP_THIRDPARTY_UNITS}
+option(
+  OPENSKP_CORE_SHARED
+  "Build OpenSKPCore as a shared library with hidden default visibility (matching Unreal on Linux)"
+  OFF
 )
+
+if(OPENSKP_CORE_SHARED)
+  add_library(OpenSKPCore SHARED
+    ${OPENSKP_CORE_OWN_SOURCES}
+    ${OPENSKP_THIRDPARTY_UNITS}
+  )
+  target_compile_definitions(OpenSKPCore
+    PRIVATE OPENSKPCORE_API=DLLEXPORT
+    INTERFACE OPENSKPCORE_API=DLLIMPORT
+  )
+  set_target_properties(OpenSKPCore PROPERTIES
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+  )
+else()
+  add_library(OpenSKPCore STATIC
+    ${OPENSKP_CORE_OWN_SOURCES}
+    ${OPENSKP_THIRDPARTY_UNITS}
+  )
+endif()
 
 target_compile_features(OpenSKPCore PUBLIC cxx_std_17)
 
@@ -72,3 +94,4 @@ add_test(NAME tags_and_hidden_things COMMAND core_tests tags_and_hidden_things)
 add_test(NAME reimport_determinism COMMAND core_tests reimport_determinism)
 add_test(NAME damaged_files COMMAND core_tests damaged_files)
 add_test(NAME names_and_damaged_files COMMAND core_tests names_and_damaged_files)
+add_test(NAME all_test_models COMMAND core_tests all_test_models)

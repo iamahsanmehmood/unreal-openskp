@@ -159,10 +159,12 @@ Every PR that changes code has this in its description. The PR template has the 
 
 Small things only, on Linux, in about a minute:
 
-- no engine files, build output or large binary files were committed
-- the expected numbers still match what `tools/make_expected.py` produces
-- the PR description has a test report with the first three lines filled in
-- the level 1 tests pass (once `core-tests/` exists)
+- no engine files, build output, large binary files, or `.uasset` files carrying local machine paths were committed (`tools/repo_checks.py files`)
+- every `#include "..."` under `OpenSKP/Source` and `core-tests` names a file that exists with that exact letter case (`tools/repo_checks.py includes`)
+- the unit tests in `tools/` pass
+- the expected numbers still match what `tools/make_expected.py` produces (`tools/repo_checks.py expected`)
+- the PR description has a test report with the first three lines filled in (`tools/repo_checks.py report`)
+- the level 1 tests (`core-tests`) pass with GCC, and in a second job pass when `OpenSKPCore` is built as a shared library with Clang, `-stdlib=libc++`, and `-fvisibility=hidden` (the way Unreal builds the core on Linux)
 
 A green check on GitHub does not mean the plugin works. The test report does.
 

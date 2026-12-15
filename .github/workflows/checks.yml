@@ -29,6 +29,9 @@ jobs:
       - name: No engine files, build output or large binaries
         run: python tools/repo_checks.py files
 
+      - name: Include paths match exact file letter case
+        run: python tools/repo_checks.py includes
+
       - name: Tool unit tests
         run: python -m unittest discover -s tools -p "test_*.py"
 
@@ -45,8 +48,35 @@ jobs:
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
           python tools/repo_checks.py report "$RUNNER_TEMP/pr_body.md"
 
-      - name: Level 1 (core tests)
+      - name: Level 1 (core tests, gcc)
         run: |
           cmake -S core-tests -B core-tests/build -DCMAKE_BUILD_TYPE=Release
           cmake --build core-tests/build --parallel
           ctest --test-dir core-tests/build --output-on-failure
+
+  core-clang:
+    name: core-tests (clang, libc++, hidden symbols)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang and libc++
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libc++-dev libc++abi-dev
+
+      - name: Level 1 (core tests, clang + libc++ + -fvisibility=hidden)
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake -S core-tests -B core-tests/build-clang \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DOPENSKP_CORE_SHARED=ON \
+            -DCMAKE_C_FLAGS="-fvisibility=hidden" \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++ -fvisibility=hidden -fvisibility-inlines-hidden" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-stdlib=libc++" \
+            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++"
+          cmake --build core-tests/build-clang --parallel
+          ctest --test-dir core-tests/build-clang --output-on-failure

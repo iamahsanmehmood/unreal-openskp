@@ -184,6 +184,130 @@ class RunUnrealTestsUnitTest(unittest.TestCase):
         self.assertIn(f"-ReportExportPath={report_dir}", cmd)
         self.assertIn(f"-abslog={report_dir / 'UnrealAutomation.log'}", cmd)
 
+    def test_build_plugin_command_linux_uses_build_sh_and_linux_target(self) -> None:
+        ue_root = Path("/opt/UnrealEngine-5.8")
+        uproject = Path("/home/tester/my work/unreal-openskp/build/unreal_host/OpenSKPHost.uproject")
+        uplugin = Path("/home/tester/my work/unreal-openskp/OpenSKP/OpenSKP.uplugin")
+
+        cmd = runner.build_plugin_command(
+            ue_root, uproject, uplugin=uplugin, system_name="Linux"
+        )
+        self.assertEqual(
+            cmd[0],
+            str(ue_root / "Engine" / "Build" / "BatchFiles" / "Linux" / "Build.sh"),
+        )
+        self.assertEqual(cmd[1:4], ["UnrealEditor", "Linux", "Development"])
+        self.assertIn(f"-Project={uproject}", cmd)
+        self.assertIn(f"-Plugin={uplugin}", cmd)
+        self.assertIn("-WaitMutex", cmd)
+        self.assertIn("-NoHotReload", cmd)
+
+    def test_format_command_for_display_quotes_semicolons_and_spaces_on_linux(self) -> None:
+        ue_root = Path("/opt/UE 5.8")
+        uproject = Path("/home/tester/work dir/OpenSKPHost.uproject")
+        report_dir = Path("/home/tester/work dir/unreal_report")
+        cmd = runner.automation_run_command(
+            ue_root, uproject, report_dir, test_filter="OpenSKP", system_name="Linux"
+        )
+        rendered = runner.format_command_for_display(cmd, system_name="Linux")
+        # shlex.split must recover the exact argv list without splitting on ';' or spaces.
+        import shlex
+        self.assertEqual(shlex.split(rendered), cmd)
+
+    def test_validate_ue_environment_linux_checks_root_existence_and_exec_bit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ue_root = self._make_fake_ue_root(Path(tmp))
+            build_sh = ue_root / "Engine" / "Build" / "BatchFiles" / "Linux" / "Build.sh"
+            editor_cmd = ue_root / "Engine" / "Binaries" / "Linux" / "UnrealEditor-Cmd"
+
+            # 1. Running as root on Linux is rejected before launching UnrealEditor-Cmd
+            with self.assertRaisesRegex(ValueError, "refuses to run as root"):
+                runner.validate_ue_environment(
+                    ue_root,
+                    system_name="Linux",
+                    geteuid_fn=lambda: 0,
+                    is_executable_fn=lambda p: True,
+                )
+
+            # 2. Missing Build.sh / UnrealEditor-Cmd is caught upfront
+            with self.assertRaisesRegex(ValueError, "build script not found"):
+                runner.validate_ue_environment(
+                    ue_root,
+                    system_name="Linux",
+                    geteuid_fn=lambda: 1000,
+                    is_executable_fn=lambda p: True,
+                )
+
+            build_sh.parent.mkdir(parents=True, exist_ok=True)
+            build_sh.write_text("#!/bin/sh\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "UnrealEditor-Cmd binary not found"):
+                runner.validate_ue_environment(
+                    ue_root,
+                    system_name="Linux",
+                    geteuid_fn=lambda: 1000,
+                    is_executable_fn=lambda p: True,
+                )
+
+            # 3. Missing executable permission suggests chmod +x
+            editor_cmd.parent.mkdir(parents=True, exist_ok=True)
+            editor_cmd.write_bytes(b"\x7fELF")
+            with self.assertRaisesRegex(ValueError, "chmod \\+x"):
+                runner.validate_ue_environment(
+                    ue_root,
+                    system_name="Linux",
+                    geteuid_fn=lambda: 1000,
+                    is_executable_fn=lambda p: False,
+                )
+
+            # 4. Valid non-root executable Linux setup passes cleanly
+            runner.validate_ue_environment(
+                ue_root,
+                system_name="Linux",
+                geteuid_fn=lambda: 1000,
+                is_executable_fn=lambda p: True,
+            )
+
+    def test_clean_stale_cross_platform_build_rules_removes_windows_manifest_on_linux(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin_dir = Path(tmp) / "OpenSKP"
+            rules_dir = plugin_dir / "Intermediate" / "Build" / "BuildRules"
+            rules_dir.mkdir(parents=True)
+            manifest = rules_dir / "OpenSKPModuleRulesManifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "SourceFiles": [
+                            r"D:\Devs\unreal-openskp\OpenSKP\Source\OpenSKPCore\OpenSKPCore.Build.cs"
+                        ],
+                        "EngineVersion": "5.8.4",
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Same OS keeps BuildRules intact
+            self.assertFalse(
+                runner.clean_stale_cross_platform_build_rules(plugin_dir, system_name="Windows")
+            )
+            self.assertTrue(manifest.is_file())
+
+            # Linux removes stale Windows BuildRules so Build.sh compiles fresh module rules
+            self.assertTrue(
+                runner.clean_stale_cross_platform_build_rules(plugin_dir, system_name="Linux")
+            )
+            self.assertFalse(rules_dir.exists())
+
+    def test_evaluate_report_accepts_plain_utf8_without_bom(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            report_json = Path(tmp) / "index.json"
+            report_json.write_text(
+                json.dumps({"succeeded": 25, "failed": 0, "notRun": 0, "totalDuration": 8.5}),
+                encoding="utf-8",
+            )
+            summary, _ = runner.evaluate_report(report_json)
+            self.assertTrue(summary.ok)
+            self.assertEqual(summary.passed, 25)
+
     def test_evaluate_report_reads_utf8_bom_and_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             report_json = Path(tmp) / "index.json"

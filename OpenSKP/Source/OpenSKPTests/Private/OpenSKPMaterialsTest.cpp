@@ -4,11 +4,13 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EditorFramework/AssetImportData.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
+#include "InterchangeAssetImportData.h"
 #include "InterchangeManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Materials/Material.h"
@@ -385,6 +387,19 @@ bool FOpenSKPShippedParentMaterialsTest::RunTest(const FString& Parameters)
 				TEXT("T_OpenSKP_White texel is pure white (255,255,255,255)"),
 				MipBytes[0] == 255 && MipBytes[1] == 255 && MipBytes[2] == 255 && MipBytes[3] == 255);
 		}
+
+#if WITH_EDITORONLY_DATA
+		if (WhiteTex->AssetImportData)
+		{
+			TestEqual(
+				TEXT("T_OpenSKP_White carries no external source file paths"),
+				WhiteTex->AssetImportData->ExtractFilenames().Num(),
+				0);
+			TestFalse(
+				TEXT("T_OpenSKP_White does not retain Interchange import path data"),
+				WhiteTex->AssetImportData->IsA<UInterchangeAssetImportData>());
+		}
+#endif
 	}
 
 	struct FParentSpec

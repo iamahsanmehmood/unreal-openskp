@@ -545,7 +545,7 @@ namespace
 		FStaticMeshOperations::ComputeTriangleTangentsAndNormals(CopyDesc);
 		const TTriangleAttributesConstRef<FVector3f> GeometricTriNormals = CopyAttrs.GetTriangleNormals();
 
-		FPolygonGroupID TargetGroup = FPolygonGroupID::Invalid;
+		FPolygonGroupID TargetGroup(INDEX_NONE);
 		for (const FPolygonGroupID GroupID : SourceDesc->PolygonGroups().GetElementIDs())
 		{
 			if (GroupSlotNames[GroupID] == FName(*SlotName))
@@ -554,8 +554,8 @@ namespace
 				break;
 			}
 		}
-		Test.TestTrue(*(Label + TEXT(" found PolygonGroup for slot ") + SlotName), TargetGroup != FPolygonGroupID::Invalid);
-		if (TargetGroup == FPolygonGroupID::Invalid)
+		Test.TestTrue(*(Label + TEXT(" found PolygonGroup for slot ") + SlotName), TargetGroup != FPolygonGroupID(INDEX_NONE));
+		if (TargetGroup == FPolygonGroupID(INDEX_NONE))
 		{
 			return;
 		}
