@@ -6,7 +6,7 @@ The human you work for is the author of everything you write. Help them send a P
 
 ## What this is
 
-An Unreal Engine editor plugin that imports SketchUp `.skp` files, built on the OpenSKP C++ library. It is in planning; check what exists before assuming anything.
+An Unreal Engine editor plugin that imports SketchUp `.skp` files, built on the OpenSKP C++ library. Version 0.1 is a preview; check what exists before assuming anything.
 
 ## Read first
 

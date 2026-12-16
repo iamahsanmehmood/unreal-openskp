@@ -5,7 +5,7 @@
 	"FriendlyName": "OpenSKP",
 	"Description": "Imports SketchUp (.skp) models into Unreal Engine 5.8 using OpenSKP.",
 	"Category": "Importers",
-	"CreatedBy": "OpenSKP Contributors",
+	"CreatedBy": "Noor and Ahsan Mehmood (OpenSKP)",
 	"CreatedByURL": "https://github.com/iamahsanmehmood/unreal-openskp",
 	"DocsURL": "https://github.com/iamahsanmehmood/unreal-openskp/blob/main/docs/USER_GUIDE.md",
 	"MarketplaceURL": "",
