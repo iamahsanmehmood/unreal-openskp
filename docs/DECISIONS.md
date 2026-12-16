@@ -46,13 +46,13 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-05 Pinned to 1.10.0, never edited here.** The expected numbers are produced by that version. A local edit would make the plugin behave differently from the library everyone else tests. When the library needs to change, the maintainers change it in OpenSKP, release it, and the version here is raised in its own PR together with new expected numbers.
 
-**D-06 Two layers.** Starting the Unreal Editor to run a test takes minutes. Code that does not need Unreal can be tested in seconds, by the developer, by an AI agent, by the reviewers who have no Unreal, and by GitHub for almost no cost. Units, axes, triangle order and naming are exactly the things that go wrong, and none of them needs Unreal. The spike (#2) built the same `OpenSKPCore` folder with Unreal's build tool and with CMake, unchanged; the three rules that keep that working are in SPEC section 3.
+**D-06 Two layers.** Starting the Unreal Editor to run a test takes minutes. Code that does not need Unreal can be tested in seconds, by the developer, by an AI agent, by the reviewers who have no Unreal, and by GitHub for almost no cost. Units, axes, triangle order and naming are exactly the things that go wrong, and none of them needs Unreal. The spike ([report](reports/spike.md)) built the same `OpenSKPCore` folder with Unreal's build tool and with CMake, unchanged; the three rules that keep that working are in SPEC section 3.
 
 **D-07 Unreal Engine 5.8.** Each engine version supported means the tests run again on it. For 0.1, one version: 5.8, the one the developer works with. Epic describes 5.8 as the last planned major release of Unreal Engine 5, so it should stay current for a long time. Older 5.x versions can follow after 0.1 if users ask.
 
-**D-08 Interchange.** It is the engine's current import system, the glTF importer is built on it and is a close model for ours, and it has reimport. The spike (#2) built a working Interchange translator that imports the garden model exactly, in 0.34 s, with no temporary files. Everything 0.1 needs (meshes, Material Instances, textures, actor layers, visibility, reimport of assets) is in Interchange's own nodes. Datasmith would need extra plugins enabled in every user's project, adds its own runtime classes to the actors, and adds numbers to repeated actor labels; Epic's own recent importer work is on Interchange.
+**D-08 Interchange.** It is the engine's current import system, the glTF importer is built on it and is a close model for ours, and it has reimport. The spike ([report](reports/spike.md)) built a working Interchange translator that imports the garden model exactly, in 0.34 s, with no temporary files. Everything 0.1 needs (meshes, Material Instances, textures, actor layers, visibility, reimport of assets) is in Interchange's own nodes. Datasmith would need extra plugins enabled in every user's project, adds its own runtime classes to the actors, and adds numbers to repeated actor labels; Epic's own recent importer work is on Interchange.
 
-**D-09 Axes and units.** Z stays up, as in SketchUp. Unreal is left-handed and SketchUp is right-handed, so one axis has to flip; flipping Y is the usual choice and keeps X as it is. The [baseline report](reports/baseline.md) (#1) confirmed that Epic's Datasmith route uses the same rule for both geometry and cameras, with zero offset, so a model imported by this plugin lines up with one imported through Datasmith.
+**D-09 Axes and units.** Z stays up, as in SketchUp. Unreal is left-handed and SketchUp is right-handed, so one axis has to flip; flipping Y is the usual choice and keeps X as it is. The [baseline report](reports/baseline.md) confirmed that Epic's Datasmith route uses the same rule for both geometry and cameras, with zero offset, so a model imported by this plugin lines up with one imported through Datasmith.
 
 **D-10 Front and back as given.** Forum threads about the current tools are full of reversed faces and wrong back materials. OpenSKP already resolves which side shows which material and tests it. Changing that inside the plugin brings the old problems back.
 
@@ -85,18 +85,18 @@ If no Linux report arrives within about a month of the repository going public, 
 
 ## Changes
 
-When a decision changes, add a line here: date, ID, what changed, and the proposal issue.
+When a decision changes, add a line here: date, ID, what changed, and where it was settled: the proposal issue, a report or the work that did it. The first lines are from before the repository was public and name the work instead of an issue number.
 
-| Date | ID | Change | Proposal |
+| Date | ID | Change | Settled in |
 | --- | --- | --- | --- |
-| 2026-12-06 | D-06 | Proposed → Decided: one `OpenSKPCore` folder builds with Unreal's build tool and CMake | #2 |
-| 2026-12-06 | D-08 | Open → Decided: Interchange | #2 |
-| 2026-12-06 | D-15 | Proposed → Decided, with the six parents | #2 |
-| 2026-12-06 | D-16 | Proposed → Decided | #2 |
-| 2026-12-06 | D-17, D-18, D-19 | Added from the spike's findings | #2 |
-| 2026-12-06 | D-20 | Added: `Default` for a material with no name, a fixed order for equal names | #24 |
-| 2026-12-06 | SPEC 4 | Triangle corner order: "reverse" (Proposed) → "keep as given" (Decided); 616 of 616 triangles face the right way unchanged | #2 |
-| 2026-12-07 | SPEC 6 | Texture V coordinate: Open → Decided (`1 − V`), checked on `Cedar cladding` and `Deck boards` against the reference pictures | #16 |
-| 2026-12-07 | D-17, SPEC 6 | Colour factor on textured materials: `(1, 1, 1, alpha)` when not colorized, converted linear colour when `colorized` is true (`base_color_srgb` keeps the library value) | #16 |
-| 2026-12-08 | D-16, SPEC 9 | Persistent visibility across level save/reload (`bHiddenEd`, `bHidden`, and `ULayer` visibility saved on `ULevel` asset user data) with editor and game unhide rules | #19 |
-| 2026-12-16 | D-05 | OpenSKP C++ raised from 1.8.0 to 1.10.0 (tag `cpp-v1.10.0`); separate `ThirdParty/stb/` removed now that OpenSKP ships `third_party/stb/` (`openskp#833`) | #39 |
+| 2026-12-06 | D-06 | Proposed → Decided: one `OpenSKPCore` folder builds with Unreal's build tool and CMake | [spike report](reports/spike.md) |
+| 2026-12-06 | D-08 | Open → Decided: Interchange | [spike report](reports/spike.md) |
+| 2026-12-06 | D-15 | Proposed → Decided, with the six parents | [spike report](reports/spike.md) |
+| 2026-12-06 | D-16 | Proposed → Decided | [spike report](reports/spike.md) |
+| 2026-12-06 | D-17, D-18, D-19 | Added from the spike's findings | [spike report](reports/spike.md) |
+| 2026-12-06 | D-20 | Added: `Default` for a material with no name, a fixed order for equal names | Proposal on material names |
+| 2026-12-06 | SPEC 4 | Triangle corner order: "reverse" (Proposed) → "keep as given" (Decided); 616 of 616 triangles face the right way unchanged | [spike report](reports/spike.md) |
+| 2026-12-07 | SPEC 6 | Texture V coordinate: Open → Decided (`1 − V`), checked on `Cedar cladding` and `Deck boards` against the reference pictures | Textures |
+| 2026-12-07 | D-17, SPEC 6 | Colour factor on textured materials: `(1, 1, 1, alpha)` when not colorized, converted linear colour when `colorized` is true (`base_color_srgb` keeps the library value) | Textures |
+| 2026-12-08 | D-16, SPEC 9 | Persistent visibility across level save/reload (`bHiddenEd`, `bHidden`, and `ULayer` visibility saved on `ULevel` asset user data) with editor and game unhide rules | Tags and hidden things |
+| 2026-12-16 | D-05 | OpenSKP C++ raised from 1.8.0 to 1.10.0 (tag `cpp-v1.10.0`); separate `ThirdParty/stb/` removed now that OpenSKP ships `third_party/stb/` (`openskp#833`) | OpenSKP 1.10.0 upgrade |

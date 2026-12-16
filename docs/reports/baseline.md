@@ -1,9 +1,11 @@
 # Baseline report: how `garden_studio.skp` reaches Unreal today
 
-Issue: #1  
+Issue: #1 (old number, see the note)  
 Model tested: [`tests/models/garden_studio.skp`](../../tests/models/garden_studio.skp) (`720,002` bytes, SketchUp 17.0.1)  
 Expected numbers: [`tests/expected/garden_studio.json`](../../tests/expected/garden_studio.json)  
 Reference pictures: [`tests/reference/`](../../tests/reference/)
+
+*Issue and PR numbers in this report are from the time before the repository was public; they are not the numbers used here now. #1 was the baseline report, #2 the spike.*
 
 ## Test environment
 

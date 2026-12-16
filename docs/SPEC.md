@@ -8,7 +8,7 @@ Each rule has a status:
 - **Proposed**: our best guess, not yet tried in Unreal. The issue that builds it confirms it or replaces it.
 - **Open**: not decided yet. The issue that needs it must settle it first.
 
-The reasons are in [DECISIONS.md](DECISIONS.md). The numbers in brackets, like (D-04), point there. The spike (#2, [report](reports/spike.md)) tried the rules on the garden model in Unreal 5.8.3; most rules below were settled by it.
+The reasons are in [DECISIONS.md](DECISIONS.md). The numbers in brackets, like (D-04), point there. The spike ([report](reports/spike.md)) tried the rules on the garden model in Unreal 5.8.3; most rules below were settled by it.
 
 ## 1. What the user gets
 
@@ -121,7 +121,7 @@ A node's `matrix` goes through the same change (M_Unreal = C · M · C⁻¹, whe
 
 **Check.** The garden model's box in Unreal is from (−4000, −3000, 0) to (4000, 4000, 506.072) cm, within 0.1 cm. It is in [tests/expected/garden_studio.json](../tests/expected/garden_studio.json) under `bounds.unreal_cm`. The model is not mirrored: the deck is on the side SketchUp shows it. No face is inside out: with a one-sided test material, every wall is visible from outside. A level 1 test compares the triangle normals computed from the corners with the library's normals.
 
-The baseline report (#1) found that Epic's Datasmith route puts the model in exactly the same place.
+The [baseline report](reports/baseline.md) found that Epic's Datasmith route puts the model in exactly the same place.
 
 ## 5. Meshes
 
@@ -170,7 +170,7 @@ Each one multiplies the texture parameter `BaseColorTexture` (a 1 × 1 white tex
 
 - Names are the SketchUp names. Section 8 has the rule for characters Unreal does not allow, for materials with no name, and for a name that appears twice.
 - Texture size in SketchUp (how big one tile is on the face) is already inside the texture coordinates. Do not scale them again.
-- The texture's V coordinate becomes `1 − V` (**Decided**). OpenSKP emits SketchUp's texture coordinates with `(0, 0)` at the bottom-left of the image (`+V` up), whereas Unreal samples `UTexture2D` from the top-left (`+V` down); checked on `Cedar cladding` and `Deck boards` against the reference pictures (#16).
+- The texture's V coordinate becomes `1 − V` (**Decided**). OpenSKP emits SketchUp's texture coordinates with `(0, 0)` at the bottom-left of the image (`+V` up), whereas Unreal samples `UTexture2D` from the top-left (`+V` down); checked on `Cedar cladding` and `Deck boards` against the reference pictures.
 
 **Check.** 18 materials and 4 textures for the garden model. Names, colours (sRGB, within 1/255), which have a texture, and Two Sided all match the expected numbers. `Glass` uses a translucent parent.
 
@@ -192,7 +192,7 @@ Rules:
 2. Never "fix" a face by flipping it or by recomputing normals.
 3. The result looks like SketchUp from both sides.
 
-**Check.** A test model with a different material on each side (the maintainers provide it, #4) shows the right material from each side. Pictures from both sides go in the report.
+**Check.** A test model with a different material on each side (the maintainers provide it) shows the right material from each side. Pictures from both sides go in the report.
 
 ## 8. Hierarchy and names
 

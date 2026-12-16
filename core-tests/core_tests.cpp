@@ -451,7 +451,7 @@ void TestGardenStudioPlan(const std::filesystem::path& repo_root, TestContext& c
         ctx.CheckEq(unique_uids.size(), uids1.size(), "all scene node UIDs are unique");
     }
 
-    // Keep #11's SceneSummary verified as well.
+    // Keep SceneSummary verified as well.
     const SceneSummary summary = SceneSummary::FromFile(skp_utf8);
     ctx.Check(summary.ok(), "SceneSummary::FromFile succeeded");
     ctx.CheckEq(summary.mesh_count(), expected.at("counts").at("meshes").get<std::size_t>(), "SceneSummary mesh_count");

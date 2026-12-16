@@ -1,11 +1,13 @@
 # Spike report: minimal `garden_studio.skp` importer for Unreal 5.8
 
-Issue: #2  
-Spike branch (not merged): [`spike/garden-import`](https://github.com/iamahsanmehmood/unreal-openskp/tree/spike/garden-import) (`017bd253cc9401ec9452fa8eb31ae12f5e3f12ed`)  
+Issue: #2 (old number, see the note)  
+Spike branch (not merged, not in this repository): `spike/garden-import`  
 Model tested: [`tests/models/garden_studio.skp`](../../tests/models/garden_studio.skp) (`720,002` bytes, SketchUp 17.0.1)  
 Expected numbers: [`tests/expected/garden_studio.json`](../../tests/expected/garden_studio.json)  
 Baseline report: [`docs/reports/baseline.md`](baseline.md) (#1)  
 Reference pictures: [`tests/reference/`](../../tests/reference/)
+
+*Issue and PR numbers in this report are from the time before the repository was public; they are not the numbers used here now. #1 was the baseline report, #2 the spike.*
 
 ## Test environment
 
@@ -147,7 +149,7 @@ We made **zero local edits** to `ThirdParty/openskp` in the spike, working aroun
 
 **Confirmed.** Change `D-06` from **Proposed** to **Decided**.
 
-In [`spike/garden-import`](https://github.com/iamahsanmehmood/unreal-openskp/tree/spike/garden-import), the exact same `OpenSKP/Source/OpenSKPCore/` directory was compiled unmodified by:
+In `spike/garden-import`, the exact same `OpenSKP/Source/OpenSKPCore/` directory was compiled unmodified by:
 1. **CMake (`core-tests/CMakeLists.txt`):** Built `OpenSKPCore` as a static C++17 library with zero Unreal headers and zero network downloads, linked `core_tests.exe`, and ran `ctest` in **`0.06 s`**.
 2. **UnrealBuildTool (`OpenSKPCore.Build.cs`):** Built `OpenSKPCore` as an Unreal module DLL (`UnrealEditor-OpenSKPCore.dll`, C++20) consumed by `OpenSKPImporter` and `OpenSKPTests`.
 
