@@ -27,7 +27,7 @@ They run on your PC, on the reviewers' PCs, and on GitHub (Linux only).
 
 Unreal automation tests in the `OpenSKPTests` module. Each one imports a test model into an empty project and compares what Unreal holds with the expected numbers.
 
-They run from one command, without clicking through the editor, and write a report file. On Unreal 5.8 (checked in the spike, #2):
+They run from one command, without clicking through the editor, and write a report file. On Unreal 5.8 (checked in the [spike](reports/spike.md)):
 
 ```
 UnrealEditor-Cmd.exe <project>.uproject -ExecCmds="Automation RunTests OpenSKP; Quit" -unattended -nopause -nullrhi -nosplash -nosound -ReportExportPath="<report folder>" -abslog="<report folder>/UnrealAutomation.log"

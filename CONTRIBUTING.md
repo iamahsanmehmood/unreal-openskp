@@ -48,7 +48,7 @@ Three things to know:
 - **The code never drifts from the documents silently.** If you build something different from the spec without changing the spec, the reviewer cannot tell a decision from a mistake.
 - **Do not stay blocked.** If a decision is stopping your task, say so in the issue and carry on with the parts that do not depend on it.
 
-Rules marked **Proposed** are waiting for exactly this. The spike (#2) settled most of them; the ones left are confirmed or replaced by the issue that builds them.
+Rules marked **Proposed** are waiting for exactly this. The spike ([report](docs/reports/spike.md)) settled most of them; the ones left are confirmed or replaced by the issue that builds them.
 
 Only three decisions are not open: the license, no code from Epic or Trimble, and reading files only through OpenSKP. The reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
