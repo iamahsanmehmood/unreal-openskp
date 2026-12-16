@@ -13,11 +13,11 @@ Read these once, in this order:
 ## From issue to merged PR
 
 1. **Pick an issue.** Every piece of work has an issue with a "Done when" list. If you want to do something that has no issue, open one first and wait for a yes. That saves you from building something that is then refused.
-2. **Make a branch** from `main`. Nobody pushes to `main` directly. While the repository is private, GitHub does not enforce this for us, so it is a rule we all keep ourselves.
+2. **Make a branch** from `main`. Nobody pushes to `main` directly, maintainers included.
 3. **Build it, with its tests.** A feature comes with the tests that prove it, in the same PR.
 4. **Run the tests on your PC**: level 1, level 2, and the pictures if anything visible changed.
 5. **Open a PR** with the test report filled in. One issue per PR. Keep it small enough to review in one sitting.
-6. **Review.** A maintainer reads the code and the report and answers with an approval or with specific changes.
+6. **Review.** A maintainer reads the code and the report and answers with an approval or with specific changes. A maintainer's own PR is reviewed by the other one. The [maintainers](README.md#maintainers) are Noor Ali ([@nooraliqureshi](https://github.com/nooraliqureshi)) and Ahsan Mehmood ([@iamahsanmehmood](https://github.com/iamahsanmehmood)).
 7. **Merge.** A maintainer merges, with a squash, after GitHub's checks are green.
 
 ## Done when

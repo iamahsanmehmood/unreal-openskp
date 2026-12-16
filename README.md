@@ -4,6 +4,8 @@ Open SketchUp (`.skp`) files directly in the Unreal Engine 5.8 Editor. No Sketch
 
 > **Status: 0.1 preview.** Tested in Unreal Engine 5.8 on Windows 11. On Linux, the engine-free core is built and tested on every PR, and **the editor part is not yet confirmed on Linux** — Linux users can run the test suite with one command and send a report (see [docs/USER_GUIDE.md](docs/USER_GUIDE.md#linux)).
 
+Written and maintained by [Noor Ali](https://github.com/nooraliqureshi) and [Ahsan Mehmood](https://github.com/iamahsanmehmood).
+
 The plugin is built on [OpenSKP](https://github.com/iamahsanmehmood/openskp), the open-source library that reads `.skp` files without SketchUp's SDK. The same library is behind the [Blender](https://github.com/iamahsanmehmood/blender-openskp) and [FreeCAD](https://github.com/iamahsanmehmood/freecad-openskp) add-ons.
 
 ## Why
@@ -59,10 +61,14 @@ Three rules carry most of it:
 | [CONTRIBUTING.md](CONTRIBUTING.md) | From issue to merged PR, and how to disagree |
 | [AGENTS.md](AGENTS.md) | Short rules for AI coding agents working in this repository |
 
-## Who does what
+## Maintainers
 
-- **Developer ([nooraliqureshi](https://github.com/nooraliqureshi)):** writes the plugin and its tests, runs them in Unreal 5.8 on Windows 11, sends PRs with test reports.
-- **Maintainers (OpenSKP):** write the spec and the issues, provide test models and expected numbers, review every PR, and change the OpenSKP library when the plugin needs it.
+| Maintainer | Role |
+| --- | --- |
+| **Noor Ali** ([@nooraliqureshi](https://github.com/nooraliqureshi)) | Lead developer of the plugin. Wrote the importer, the import plan in `OpenSKPCore`, the materials, the tests and the release tools, and runs every change in Unreal Engine 5.8 on Windows 11. |
+| **Ahsan Mehmood** ([@iamahsanmehmood](https://github.com/iamahsanmehmood)) | Author of the OpenSKP library. Writes the spec, provides the test models and their expected numbers, and changes the library when the plugin needs it. |
+
+Both maintainers decide on the project, answer issues, and review and merge pull requests. Contributions are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
