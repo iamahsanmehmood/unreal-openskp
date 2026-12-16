@@ -2,7 +2,7 @@
 
 What changes for users, newest first.
 
-## Unreleased
+## 0.1.0 - 2026-12-16
 
 - Upgrade vendored OpenSKP C++ library from `1.8.0` to `1.10.0` (`cpp-v1.10.0`): fixes box-corner normal shading (`openskp#850`), solid material opacity on legacy/writer files (`openskp#837`), pre-2021 file and saved-scene reading (`openskp#836`), preserves vertex precision for parts drawn more than 100 m from their own origin via `mesh_origin`, removes the separate `ThirdParty/stb/` copy now that OpenSKP ships `third_party/stb/` (`openskp#833`), and updates the `README.md` install step order.
 - Add the `0.1` user guide (`docs/USER_GUIDE.md`), release checklist (`docs/RELEASE.md`), Linux test report issue template, Linux Clang + `libc++` + hidden-visibility and `#include` letter-case CI checks (`D-11`), and remove embedded local import path metadata from `T_OpenSKP_White.uasset`.
