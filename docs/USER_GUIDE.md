@@ -13,15 +13,17 @@ OpenSKP lets you import SketchUp (`.skp`) files directly into the Unreal Engine 
 
 ## Install
 
+The `0.1` release archive (`OpenSKP-0.1.0-UE5.8.zip`) ships as plugin source without precompiled binaries, so Unreal Engine compiles it once the first time you enable it. On Windows this requires Visual Studio 2022 or newer with the **Desktop development with C++** (or **Game development with C++**) workload; on Linux Unreal uses its bundled Clang toolchain.
+
 1. Close the Unreal Editor if your project is open.
-2. Copy the `OpenSKP` folder from this repository (or from a release archive) into your Unreal project's `Plugins` folder so that this file exists:
+2. Download and extract `OpenSKP-0.1.0-UE5.8.zip` (or clone this repository) and place the `OpenSKP` folder inside your Unreal project's `Plugins` folder so that this file exists:
    ```text
    <YourProject>/Plugins/OpenSKP/OpenSKP.uplugin
    ```
-   If your project does not have a `Plugins` folder next to its `.uproject` file yet, create one.
-3. Open `<YourProject>.uproject` in Unreal Engine 5.8.
-   - If the plugin has not been compiled for your platform or engine patch yet, accept Unreal's prompt to build `OpenSKP` (on Windows this uses Visual Studio 2022 or newer with the C++ desktop/game workload; on Linux it uses the Clang toolchain bundled inside Unreal Engine 5.8).
-   - You can also build from a terminal without opening the editor window:
+   If your project does not have a `Plugins` folder next to its `.uproject` file yet, create one. You can either extract the zip directly into `<YourProject>/Plugins/` or extract it elsewhere and copy only the `OpenSKP` folder in.
+3. Open `<YourProject>.uproject` in Unreal Engine 5.8, go to **Edit → Plugins**, look under **Importers**, enable **OpenSKP**, and click **Restart Now**.
+4. When Unreal restarts, accept the prompt to build the `OpenSKP` modules (**Yes**). The first compile takes a few minutes; afterwards the plugin opens normally without rebuilding unless you upgrade Unreal.
+   - If you prefer to compile from a terminal before opening the editor (make sure `OpenSKP` is enabled in `<YourProject>.uproject` or pass `-Plugin=` as below):
      - **Windows:**
        ```powershell
        "<UE_5.8>\Engine\Build\BatchFiles\Build.bat" UnrealEditor Win64 Development -Project="<YourProject>.uproject" -Plugin="<YourProject>\Plugins\OpenSKP\OpenSKP.uplugin" -WaitMutex -NoHotReload
@@ -30,7 +32,7 @@ OpenSKP lets you import SketchUp (`.skp`) files directly into the Unreal Engine 
        ```bash
        "<UE_5.8>/Engine/Build/BatchFiles/Linux/Build.sh" UnrealEditor Linux Development -Project="<YourProject>.uproject" -Plugin="<YourProject>/Plugins/OpenSKP/OpenSKP.uplugin" -WaitMutex -NoHotReload
        ```
-4. In the Unreal Editor, open **Edit → Plugins**, look under **Importers**, and verify **OpenSKP** is enabled.
+5. After the editor opens, check **Edit → Plugins → Importers** to confirm **OpenSKP** is enabled (this also enables Unreal's built-in `Interchange` and `InterchangeEditor` plugins automatically).
 
 ## Both ways in
 

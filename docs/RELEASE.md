@@ -48,12 +48,16 @@ Checklist for taking `unreal-openskp` from private development to the public `0.
 ## 5. Cutting and publishing `v0.1.0`
 
 - [ ] Open and merge a release PR moving `CHANGELOG.md` entries from `## Unreleased` under `## 0.1.0 - YYYY-MM-DD`.
-- [ ] Build the clean source plugin archive (`OpenSKP-0.1.0-UE5.8.zip`) from a clean `git archive` / fresh checkout so it contains **only**:
+- [ ] Build the clean source plugin archive (`build/OpenSKP-0.1.0-UE5.8.zip`) from a clean `git archive` using:
+  ```bash
+  python tools/make_release_zip.py
+  ```
+  It packages **only**:
   - `OpenSKP/OpenSKP.uplugin`
-  - `OpenSKP/Content/Materials/*.uasset` (verified clean by `python tools/repo_checks.py files`)
+  - `OpenSKP/Content/Materials/*.uasset` (verified clean by `python tools/repo_checks.py files` and `make_release_zip.py`)
   - `OpenSKP/Source/` (`OpenSKPCore`, `OpenSKPImporter`, `OpenSKPTests`, `ThirdParty`)
   - `LICENSE`, `README.md`, `CHANGELOG.md`, and `docs/USER_GUIDE.md`
-  - Zero `Binaries/`, `Intermediate/`, `Saved/`, or `DerivedDataCache/` folders.
+  - Zero `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/`, compiled binaries, or embedded personal paths.
 - [ ] Smoke-test the archive by extracting `OpenSKP/` into `<FreshProject>/Plugins/OpenSKP/` in a blank Unreal Engine 5.8 project on Windows 11 and importing `tests/models/garden_studio.skp` via both **File → Import Into Level…** and the **Content Browser**.
 - [ ] Tag and publish on GitHub:
   ```bash
