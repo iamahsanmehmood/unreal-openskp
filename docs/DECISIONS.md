@@ -17,7 +17,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 | D-02 | No code or content from Epic or Trimble in this repository | Fixed |
 | D-03 | Read `.skp` files only through OpenSKP | Fixed |
 | D-04 | 0.1 is import only | Decided |
-| D-05 | OpenSKP C++ pinned to 1.8.0, never edited here | Decided |
+| D-05 | OpenSKP C++ pinned to 1.10.0, never edited here | Decided |
 | D-06 | Two layers: `OpenSKPCore` without Unreal, `OpenSKPImporter` with it | Decided |
 | D-07 | One Unreal version for 0.1: Unreal Engine 5.8 | Decided |
 | D-08 | Interchange as the import system | Decided |
@@ -44,7 +44,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-04 Import only.** Import is what users cannot do today. A small first release that works well is worth more than a large one that half works.
 
-**D-05 Pinned to 1.8.0, never edited here.** The expected numbers are produced by that version. A local edit would make the plugin behave differently from the library everyone else tests. When the library needs to change, the maintainers change it in OpenSKP, release it, and the version here is raised in its own PR together with new expected numbers.
+**D-05 Pinned to 1.10.0, never edited here.** The expected numbers are produced by that version. A local edit would make the plugin behave differently from the library everyone else tests. When the library needs to change, the maintainers change it in OpenSKP, release it, and the version here is raised in its own PR together with new expected numbers.
 
 **D-06 Two layers.** Starting the Unreal Editor to run a test takes minutes. Code that does not need Unreal can be tested in seconds, by the developer, by an AI agent, by the reviewers who have no Unreal, and by GitHub for almost no cost. Units, axes, triangle order and naming are exactly the things that go wrong, and none of them needs Unreal. The spike (#2) built the same `OpenSKPCore` folder with Unreal's build tool and with CMake, unchanged; the three rules that keep that working are in SPEC section 3.
 
@@ -99,3 +99,4 @@ When a decision changes, add a line here: date, ID, what changed, and the propos
 | 2026-12-07 | SPEC 6 | Texture V coordinate: Open → Decided (`1 − V`), checked on `Cedar cladding` and `Deck boards` against the reference pictures | #16 |
 | 2026-12-07 | D-17, SPEC 6 | Colour factor on textured materials: `(1, 1, 1, alpha)` when not colorized, converted linear colour when `colorized` is true (`base_color_srgb` keeps the library value) | #16 |
 | 2026-12-08 | D-16, SPEC 9 | Persistent visibility across level save/reload (`bHiddenEd`, `bHidden`, and `ULayer` visibility saved on `ULevel` asset user data) with editor and game unhide rules | #19 |
+| 2026-12-16 | D-05 | OpenSKP C++ raised from 1.8.0 to 1.10.0 (tag `cpp-v1.10.0`); separate `ThirdParty/stb/` removed now that OpenSKP ships `third_party/stb/` (`openskp#833`) | #39 |

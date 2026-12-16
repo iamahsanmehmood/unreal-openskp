@@ -517,7 +517,7 @@ bool FOpenSKPMaterialsGardenStudioImportTest::RunTest(const FString& Parameters)
 
 	VerifyModelMaterialsAgainstExpectedJson(*this, TEXT("garden_studio"), SkpPath, JsonPath, BaseContentPath);
 
-	// Explicit issue #15 check on Glass: translucent parent & blend mode.
+	// Explicit check on Glass after OpenSKP 1.10.0 (openskp#837): solid materials stay opaque.
 	UMaterialInstanceConstant* GlassMIC = LoadObject<UMaterialInstanceConstant>(
 		nullptr,
 		TEXT("/Game/OpenSKPTests/MaterialsGarden/garden_studio/Materials/Glass.Glass"));
@@ -525,13 +525,13 @@ bool FOpenSKPMaterialsGardenStudioImportTest::RunTest(const FString& Parameters)
 	if (GlassMIC)
 	{
 		TestEqual(
-			TEXT("Glass uses BLEND_Translucent"),
+			TEXT("Glass uses BLEND_Opaque"),
 			static_cast<int32>(GlassMIC->GetBlendMode()),
-			static_cast<int32>(BLEND_Translucent));
+			static_cast<int32>(BLEND_Opaque));
 		TestTrue(TEXT("Glass is Two Sided"), GlassMIC->IsTwoSided());
 		TestTrue(
-			TEXT("Glass parent is M_OpenSKP_Translucent_TwoSided"),
-			GlassMIC->Parent != nullptr && GlassMIC->Parent->GetName() == TEXT("M_OpenSKP_Translucent_TwoSided"));
+			TEXT("Glass parent is M_OpenSKP_Opaque_TwoSided"),
+			GlassMIC->Parent != nullptr && GlassMIC->Parent->GetName() == TEXT("M_OpenSKP_Opaque_TwoSided"));
 	}
 
 	ClearDirtyPackagesUnderPath(BaseContentPath);

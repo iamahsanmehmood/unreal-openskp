@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "far_origin.skp",
+    "bytes": 8981,
+    "sha256": "eca8dde2b3bda3fcbdf1b9cbaf5fc35979c8f6fff65565765e407d46ff4579e5"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.10.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 3,
+    "mesh_sections": 3,
+    "triangles": 36,
+    "back_triangles": 0,
+    "vertices": 72,
+    "materials": 3,
+    "textures": 0,
+    "nodes": 3,
+    "nodes_with_mesh": 3,
+    "hidden_nodes": 0,
+    "max_depth": 2,
+    "tags": 1,
+    "scenes": 1
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        0.0,
+        0.0,
+        -3.0
+      ],
+      "max": [
+        8.0,
+        4.0,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        0.0,
+        -300.0,
+        0.0
+      ],
+      "max": [
+        800.0,
+        0.0,
+        400.0
+      ],
+      "size": [
+        800.0,
+        300.0,
+        400.0
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 3
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Origin marker",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Origin blue"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Nested child",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Child coral"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Far parent",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Far stone"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "Child coral",
+      "base_color": [
+        0.8627,
+        0.3608,
+        0.2824,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Far stone",
+      "base_color": [
+        0.7686,
+        0.698,
+        0.5804,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Origin blue",
+      "base_color": [
+        0.2353,
+        0.4706,
+        0.8235,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Overview",
+      "eye_unreal_cm": [
+        -400.0,
+        900.0,
+        650.0
+      ],
+      "target_unreal_cm": [
+        400.0,
+        -150.0,
+        180.0
+      ],
+      "up": [
+        0.20328,
+        -0.26681,
+        0.94207
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 45.0,
+      "fov_horizontal_degrees_16_9": 72.734
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Origin marker",
+        "definition": "Origin marker",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Far parent",
+        "definition": "Far parent",
+        "tag": "Layer0",
+        "mesh": "mesh_2",
+        "children": [
+          {
+            "name": "Nested child",
+            "definition": "Nested child",
+            "tag": "Layer0",
+            "mesh": "mesh_1"
+          }
+        ]
+      }
+    ]
+  }
+}

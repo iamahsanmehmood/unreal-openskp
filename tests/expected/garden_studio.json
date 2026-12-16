@@ -7,7 +7,7 @@
   },
   "generated_with": {
     "library": "openskp (Python)",
-    "version": "1.8.0",
+    "version": "1.10.0",
     "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
   },
   "counts": {
@@ -15,7 +15,7 @@
     "mesh_sections": 20,
     "triangles": 616,
     "back_triangles": 0,
-    "vertices": 1112,
+    "vertices": 1117,
     "materials": 18,
     "textures": 4,
     "nodes": 99,
@@ -152,7 +152,7 @@
       "sections": 1,
       "triangles": 12,
       "back_triangles": 0,
-      "vertices": 22,
+      "vertices": 24,
       "materials": [
         "Fence timber"
       ]
@@ -200,7 +200,7 @@
       "sections": 1,
       "triangles": 12,
       "back_triangles": 0,
-      "vertices": 21,
+      "vertices": 24,
       "materials": [
         "Deck boards"
       ]
@@ -395,11 +395,11 @@
         0.6667,
         0.8039,
         0.8824,
-        0.3529
+        1.0
       ],
       "texture": null,
       "double_sided": true,
-      "alpha_mode": "BLEND"
+      "alpha_mode": "OPAQUE"
     },
     {
       "name": "Lawn",

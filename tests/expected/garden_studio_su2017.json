@@ -7,7 +7,7 @@
   },
   "generated_with": {
     "library": "openskp (Python)",
-    "version": "1.8.0",
+    "version": "1.10.0",
     "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
   },
   "counts": {
@@ -15,7 +15,7 @@
     "mesh_sections": 20,
     "triangles": 616,
     "back_triangles": 0,
-    "vertices": 1112,
+    "vertices": 1117,
     "materials": 18,
     "textures": 4,
     "nodes": 99,
@@ -23,7 +23,7 @@
     "hidden_nodes": 0,
     "max_depth": 1,
     "tags": 9,
-    "scenes": 0
+    "scenes": 4
   },
   "bounds": {
     "scene_m_y_up": {
@@ -152,7 +152,7 @@
       "sections": 1,
       "triangles": 12,
       "back_triangles": 0,
-      "vertices": 22,
+      "vertices": 24,
       "materials": [
         "Fence timber"
       ]
@@ -200,7 +200,7 @@
       "sections": 1,
       "triangles": 12,
       "back_triangles": 0,
-      "vertices": 21,
+      "vertices": 24,
       "materials": [
         "Deck boards"
       ]
@@ -512,7 +512,98 @@
       "sha256": "0b10613dca11b179feaa01fa904ccc88e445b43156afec29c275aa5e65b7f87a"
     }
   ],
-  "views": [],
+  "views": [
+    {
+      "name": "Garden",
+      "eye_unreal_cm": [
+        -950.0,
+        1300.0,
+        520.0
+      ],
+      "target_unreal_cm": [
+        30.0,
+        60.0,
+        120.0
+      ],
+      "up": [
+        0.15213,
+        -0.19249,
+        0.96944
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 40.0,
+      "fov_horizontal_degrees_16_9": 65.81
+    },
+    {
+      "name": "Deck",
+      "eye_unreal_cm": [
+        460.0,
+        680.0,
+        175.0
+      ],
+      "target_unreal_cm": [
+        -20.0,
+        -40.0,
+        120.0
+      ],
+      "up": [
+        -0.03519,
+        -0.05278,
+        0.99799
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 55.0,
+      "fov_horizontal_degrees_16_9": 85.566
+    },
+    {
+      "name": "Inside",
+      "eye_unreal_cm": [
+        -600.0,
+        650.0,
+        900.0
+      ],
+      "target_unreal_cm": [
+        -10.0,
+        -140.0,
+        60.0
+      ],
+      "up": [
+        0.38805,
+        -0.51959,
+        0.76122
+      ],
+      "parallel": false,
+      "hidden_tags": [
+        "Roof",
+        "Annotations"
+      ],
+      "fov_vertical_degrees": 38.0,
+      "fov_horizontal_degrees_16_9": 62.945
+    },
+    {
+      "name": "Plan",
+      "eye_unreal_cm": [
+        0.0,
+        100.0,
+        4000.0
+      ],
+      "target_unreal_cm": [
+        0.0,
+        100.0,
+        0.0
+      ],
+      "up": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "parallel": true,
+      "hidden_tags": [],
+      "ortho_height_cm": 1700.0
+    }
+  ],
   "hierarchy": {
     "name": "ROOT",
     "definition": "ROOT_MODEL",

@@ -7,7 +7,7 @@
   },
   "generated_with": {
     "library": "openskp (Python)",
-    "version": "1.8.0",
+    "version": "1.10.0",
     "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
   },
   "counts": {
@@ -15,7 +15,7 @@
     "mesh_sections": 11,
     "triangles": 90,
     "back_triangles": 28,
-    "vertices": 147,
+    "vertices": 180,
     "materials": 7,
     "textures": 0,
     "nodes": 5,
@@ -71,7 +71,7 @@
       "sections": 2,
       "triangles": 24,
       "back_triangles": 12,
-      "vertices": 38,
+      "vertices": 48,
       "materials": [
         "",
         ""
@@ -84,7 +84,7 @@
       "sections": 1,
       "triangles": 12,
       "back_triangles": 0,
-      "vertices": 19,
+      "vertices": 24,
       "materials": [
         "Orange"
       ]
@@ -96,7 +96,7 @@
       "sections": 1,
       "triangles": 12,
       "back_triangles": 0,
-      "vertices": 19,
+      "vertices": 24,
       "materials": [
         "Teal"
       ]
@@ -108,7 +108,7 @@
       "sections": 3,
       "triangles": 14,
       "back_triangles": 2,
-      "vertices": 25,
+      "vertices": 28,
       "materials": [
         "Pink",
         "Pink",
@@ -135,7 +135,7 @@
       "sections": 2,
       "triangles": 24,
       "back_triangles": 12,
-      "vertices": 38,
+      "vertices": 48,
       "materials": [
         "",
         ""

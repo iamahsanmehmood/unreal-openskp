@@ -2,7 +2,7 @@
 
     python tools/make_expected.py tests/models/garden_studio.skp tests/expected/garden_studio.json
 
-The numbers come from OpenSKP itself (pip install openskp==1.8.0), with its
+The numbers come from OpenSKP itself (pip install openskp==1.10.0), with its
 default options, so they are the same on every machine. The plugin's tests
 compare what Unreal imported against this file. Never edit the JSON by hand:
 change the model or this script, run it again and commit both.
@@ -22,7 +22,7 @@ from pathlib import Path
 import openskp
 
 SCHEMA = 1
-OPENSKP_VERSION = "1.8.0"
+OPENSKP_VERSION = "1.10.0"
 
 
 def to_unreal_cm(p):

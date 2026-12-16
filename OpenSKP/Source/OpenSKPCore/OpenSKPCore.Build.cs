@@ -15,7 +15,7 @@ public class OpenSKPCore : ModuleRules
 		string ThirdPartyRoot = Path.Combine(ModuleDirectory, "..", "ThirdParty");
 		string OpenSkpRoot = Path.Combine(ThirdPartyRoot, "openskp");
 		string MinizRoot = Path.Combine(ThirdPartyRoot, "miniz");
-		string StbRoot = Path.Combine(ThirdPartyRoot, "stb");
+		string StbRoot = Path.Combine(OpenSkpRoot, "third_party", "stb");
 		string GeneratedRoot = Path.Combine(ModuleDirectory, "Private", "ThirdPartyGenerated");
 
 		PrivateIncludePaths.AddRange(new string[]

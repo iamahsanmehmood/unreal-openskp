@@ -17,6 +17,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <sstream>
 #include <utility>
 
 #include <openskp/create.hpp>
@@ -407,6 +408,65 @@ std::optional<Matrix3x3> resolve_matrix3x3(std::optional<Matrix3x3> matrix3x3,
   return matrix3x3;
 }
 
+std::optional<Matrix3x3> resolve_placement(Point3 translation, std::optional<Matrix3x3> matrix3x3,
+                                           std::optional<Rotation> rotation) {
+  if (rotation) {
+    for (double v : rotation->first) {
+      if (!std::isfinite(v)) {
+        throw SkpWriteError("rotation axis and angle must contain only finite numbers");
+      }
+    }
+    if (!std::isfinite(rotation->second)) {
+      throw SkpWriteError("rotation axis and angle must contain only finite numbers");
+    }
+  }
+  auto resolved = resolve_matrix3x3(matrix3x3, rotation);
+  if (resolved) {
+    for (double v : *resolved) {
+      if (!std::isfinite(v)) {
+        throw SkpWriteError("matrix3x3 must contain only finite numbers");
+      }
+    }
+  }
+  for (double v : translation) {
+    if (!std::isfinite(v)) {
+      throw SkpWriteError("translation must contain only finite numbers");
+    }
+  }
+  return resolved;
+}
+
+void check_finite_points(const std::vector<Point3>& points, const char* label) {
+  for (const auto& p : points) {
+    for (double v : p) {
+      if (!std::isfinite(v)) {
+        throw SkpWriteError(std::string(label) + " point coordinate must be finite");
+      }
+    }
+  }
+}
+
+void check_finite_curve(Point3 center, Point3 normal, double radius,
+                        std::optional<double> start_angle = std::nullopt,
+                        std::optional<double> end_angle = std::nullopt) {
+  for (double v : center) {
+    if (!std::isfinite(v)) {
+      throw SkpWriteError("a curve centre must contain only finite numbers");
+    }
+  }
+  for (double v : normal) {
+    if (!std::isfinite(v)) {
+      throw SkpWriteError("a curve normal must contain only finite numbers");
+    }
+  }
+  if (!std::isfinite(radius)) {
+    throw SkpWriteError("a curve radius must be finite");
+  }
+  if ((start_angle && !std::isfinite(*start_angle)) || (end_angle && !std::isfinite(*end_angle))) {
+    throw SkpWriteError("arc angles must contain only finite numbers");
+  }
+}
+
 // Face-plane UV basis (xr, yr) from a unit face normal - the same recipe Python's
 // `_face_groups.face_uv_basis` implements, measured against the SDK (2026-09-04).
 //
@@ -594,6 +654,22 @@ PlaneResult plane_from_polygon(const std::vector<Point3>& points) {
   return pr;
 }
 
+// `hole` in the order SketchUp saves it: reversed when its Newell normal points the same way as
+// `normal`, the outer boundary's.
+std::vector<Point3> wound_opposite(std::vector<Point3> hole, const Point3& normal) {
+  const std::size_t n = hole.size();
+  double hx = 0, hy = 0, hz = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const Point3& p0 = hole[i];
+    const Point3& p1 = hole[(i + 1) % n];
+    hx += (p0[1] - p1[1]) * (p0[2] + p1[2]);
+    hy += (p0[2] - p1[2]) * (p0[0] + p1[0]);
+    hz += (p0[0] - p1[0]) * (p0[1] + p1[1]);
+  }
+  if (hx * normal[0] + hy * normal[1] + hz * normal[2] > 0) std::reverse(hole.begin(), hole.end());
+  return hole;
+}
+
 // Same fit/tolerance as plane_from_polygon, but returns a bool for "not coplanar" instead of
 // raising - used by add_face's auto_triangulate to decide whether fan-triangulation is needed.
 // Still raises for a collinear/degenerate input.
@@ -606,8 +682,12 @@ bool is_coplanar(const std::vector<Point3>& points) {
   return true;
 }
 
+}  // namespace
+
 // ---------------------------------------------------------------------------------------------
 // ArchiveWriter - write-side mirror of legacy._Archive's slot/class-ref bookkeeping.
+// Kept in `openskp::detail` (not the anonymous namespace) so external-linkage `::Impl` structs
+// holding `ArchiveWriter` members do not trigger GCC `-Wsubobject-linkage` in unity builds.
 // ---------------------------------------------------------------------------------------------
 
 // Curve parameters shared by every edge a circle/arc's chain declares - see
@@ -624,6 +704,8 @@ struct ArcCurveParams {
 };
 
 using EdgeRegistry = std::map<std::pair<int, int>, std::pair<int, int>>;
+
+namespace {
 
 void validate_attribute_value(const AttributeValue& v, int depth = 0) {
   if (depth > 64) throw SkpWriteError("attribute array nesting exceeds maximum depth");
@@ -735,6 +817,8 @@ OrderedAttributeDictList named_dicts(const std::map<std::string, AttributeDict>&
   validate_ordered_attribute_dicts(dicts);
   return dicts;
 }
+
+}  // namespace
 
 struct EdgeChainResult {
   std::vector<int> edge_slots;
@@ -933,7 +1017,7 @@ class ArchiveWriter {
   // 0-angle reference direction (a unit vector times radius); start_angle/end_angle are offsets
   // from it. The last three doubles preserve the affine y-axis vector independently.
   int write_arc_curve(Point3 center, Point3 normal, Point3 xaxis, double start_angle,
-                      double end_angle, double radius, int num_segments, Point3 yaxis) {
+                      double end_angle, double /*radius*/, int num_segments, Point3 yaxis) {
     if (num_segments < 0 || num_segments > 0xFF) {
       throw SkpWriteError("num_segments must be between 0 and 255, got " +
                           std::to_string(num_segments));
@@ -1235,6 +1319,9 @@ class ArchiveWriter {
   int write_material(const std::string& name, Color4 rgba,
                      std::optional<double> opacity = std::nullopt,
                      const OrderedAttributeDictList& attribute_dicts = {}) {
+    if (opacity.has_value() && !std::isfinite(*opacity)) {
+      throw SkpWriteError("material opacity must be finite");
+    }
     int slot = new_of_known_class("CMaterial", kMaterialSchema);
     if (!attribute_dicts.empty()) {
       preamble_with_real_attrs(std::nullopt, std::nullopt, attribute_dicts);
@@ -1284,6 +1371,9 @@ class ArchiveWriter {
   int write_textured_material(const std::string& name, const ByteBuffer& image_bytes,
                               const std::string& texture_path, int subtype,
                               const TextureMaterialOptions& options = {}) {
+    if (!std::isfinite(options.transparency)) {
+      throw SkpWriteError("texture opacity must be finite");
+    }
     OrderedAttributeDictList dicts =
         resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                 options.attribute_dicts, options.ordered_attribute_dicts);
@@ -1543,11 +1633,10 @@ class ArchiveWriter {
     };
 
     std::vector<std::optional<SegCurveSpec>> curve_for_seg(static_cast<std::size_t>(pair_count));
-    if (curve_params || polyline_num_edges) {
+    if ((curve_params || polyline_num_edges) && pair_count >= 2) {
       std::map<Point3, int> temp_slots;
       int next_temp = -1;
-      std::set<std::pair<int, int>> sim_edges;
-      for (const auto& kv : edge_registry) sim_edges.insert(kv.first);
+      std::set<std::pair<int, int>> added_edges;
       std::vector<bool> seg_is_new(static_cast<std::size_t>(pair_count), false);
       for (int i = 0; i < pair_count; ++i) {
         const auto& p1 = points[static_cast<std::size_t>(i)];
@@ -1564,7 +1653,8 @@ class ArchiveWriter {
         };
         int s1 = resolve_sim(p1);
         int s2 = resolve_sim(p2);
-        if (sim_edges.insert(std::minmax(s1, s2)).second) {
+        const auto ek = std::minmax(s1, s2);
+        if (edge_registry.find(ek) == edge_registry.end() && added_edges.insert(ek).second) {
           seg_is_new[static_cast<std::size_t>(i)] = true;
         }
       }
@@ -1775,7 +1865,8 @@ class ArchiveWriter {
                                   casts_shadows, receives_shadows);
     int new_entities = chain.new_entities;
     std::vector<std::pair<std::vector<int>, std::vector<int>>> hole_loops;
-    for (const auto& hole : holes) {
+    for (const auto& passed : holes) {
+      const auto hole = wound_opposite(passed, {plane.nx, plane.ny, plane.nz});
       auto h_chain = write_edge_chain(hole, vertex_slots, edge_registry, true, hidden_edges,
                                       soft_edges, smooth_edges, std::nullopt, std::nullopt, locked,
                                       casts_shadows, receives_shadows);
@@ -1916,6 +2007,8 @@ void ArchiveWriter::write_attribute_dict(const std::string& dict_name,
   append_u32(buf, 0);
 }
 
+namespace {
+
 // ---------------------------------------------------------------------------------------------
 // Shared face-writing helper (SkpBuilder::add_face and ComponentDefinitionBuilder::add_face).
 // ---------------------------------------------------------------------------------------------
@@ -1971,6 +2064,15 @@ std::optional<UvCorrespondence> scale_pins(const std::optional<UvCorrespondence>
                                            const std::map<int, std::pair<double, double>>& sizes,
                                            int slot);
 
+double positive_radius(double radius) {
+  if (radius <= 0.0) {
+    std::ostringstream msg;
+    msg << "a curve radius must be positive, got " << radius;
+    throw SkpWriteError(msg.str());
+  }
+  return radius;
+}
+
 int do_add_circle(ArchiveWriter& writer, std::map<Point3, int>& vertex_slots,
                   EdgeRegistry& edge_registry,
                   const std::map<int, std::pair<double, double>>& applied_sizes, Point3 center,
@@ -1980,6 +2082,8 @@ int do_add_circle(ArchiveWriter& writer, std::map<Point3, int>& vertex_slots,
                         std::to_string(options.num_segments));
   }
   Point3 n = normalize3(normal);
+  radius = positive_radius(radius);
+  check_finite_curve(center, n, radius);
   auto [u, w] = arc_frame(n, options.xaxis);
   w = arc_yaxis(n, u, w, options.yaxis);
   Point3 xaxis = {radius * u[0], radius * u[1], radius * u[2]};
@@ -2019,6 +2123,8 @@ int do_add_arc(ArchiveWriter& writer, std::map<Point3, int>& vertex_slots,
     throw SkpWriteError("start_angle and end_angle must differ - use add_circle for a full circle");
   }
   Point3 n = normalize3(normal);
+  radius = positive_radius(radius);
+  check_finite_curve(center, n, radius, start_angle, end_angle);
   auto [u, w] = arc_frame(n, options.xaxis);
   w = arc_yaxis(n, u, w, options.yaxis);
   Point3 xaxis = {radius * u[0], radius * u[1], radius * u[2]};
@@ -2047,6 +2153,7 @@ int do_add_arc(ArchiveWriter& writer, std::map<Point3, int>& vertex_slots,
 int do_add_polyline(ArchiveWriter& writer, std::map<Point3, int>& vertex_slots,
                     EdgeRegistry& edge_registry, const std::vector<Point3>& points,
                     const PolylineOptions& options) {
+  check_finite_points(points, "polyline");
   if (points.size() < 2) throw SkpWriteError("a polyline needs at least 2 points");
   return writer.write_polyline(
       points, vertex_slots, edge_registry, options.closed, options.hidden_edges, options.soft_edges,
@@ -2625,7 +2732,9 @@ void ComponentDefinitionBuilder::add_face(const std::vector<Point3>& points,
   detail::check_material_handle(*impl_->skp, options.material, "material");
   detail::check_material_handle(*impl_->skp, options.back_material, "back_material");
   detail::check_layer_handle(*impl_->skp, options.layer);
+  detail::check_finite_points(points, "face");
   if (points.size() < 3) throw SkpWriteError("a face needs at least 3 points");
+  for (const auto& hole : options.holes) detail::check_finite_points(hole, "face hole");
   OrderedAttributeDictList dicts =
       detail::named_dicts(options.dictionaries, options.attributes, options.attribute_dict_name,
                           options.attribute_dicts, options.ordered_attribute_dicts);
@@ -2734,7 +2843,7 @@ void ComponentDefinitionBuilder::add_instance(const ComponentDefinitionBuilder& 
     throw SkpWriteError("component definition '" + impl_->name +
                         "' cannot nest an instance of itself");
   }
-  auto matrix = detail::resolve_matrix3x3(options.matrix3x3, options.rotation);
+  auto matrix = detail::resolve_placement(options.translation, options.matrix3x3, options.rotation);
   OrderedAttributeDictList dicts =
       detail::resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                       options.attribute_dicts, options.ordered_attribute_dicts);
@@ -2758,7 +2867,7 @@ void ComponentDefinitionBuilder::add_group_instance(const ComponentDefinitionBui
     throw SkpWriteError("component definition '" + impl_->name +
                         "' cannot nest a group instance of itself");
   }
-  auto matrix = detail::resolve_matrix3x3(options.matrix3x3, options.rotation);
+  auto matrix = detail::resolve_placement(options.translation, options.matrix3x3, options.rotation);
   OrderedAttributeDictList dicts =
       detail::resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                       options.attribute_dicts, options.ordered_attribute_dicts);
@@ -2921,7 +3030,12 @@ int SkpBuilder::add_material(const std::string& name, Color4 rgba, const Materia
   OrderedAttributeDictList dicts =
       detail::resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                       options.attribute_dicts, options.ordered_attribute_dicts);
-  int slot = impl_->material_writer.write_material(name, rgba, options.opacity, dicts);
+  std::optional<double> opacity = options.opacity;
+  if (rgba[3] < 255) {
+    if (!opacity.has_value()) opacity = static_cast<double>(rgba[3]) / 255.0;
+    rgba[3] = 255;
+  }
+  int slot = impl_->material_writer.write_material(name, rgba, opacity, dicts);
   materials_by_name[name] = slot;
   impl_->material_count += 1;
   return slot;
@@ -3111,7 +3225,7 @@ ComponentDefinitionBuilder& SkpBuilder::add_component_definition(const std::stri
 ComponentDefinitionBuilder& SkpBuilder::add_group(const GroupOptions& options) {
   detail::check_material_handle(*this, options.material, "material");
   detail::check_layer_handle(*this, options.layer);
-  auto matrix = detail::resolve_matrix3x3(options.matrix3x3, options.rotation);
+  auto matrix = detail::resolve_placement(options.translation, options.matrix3x3, options.rotation);
   OrderedAttributeDictList group_dicts =
       detail::resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                       options.attribute_dicts, options.ordered_attribute_dicts);
@@ -3153,7 +3267,7 @@ void SkpBuilder::add_instance(const ComponentDefinitionBuilder& definition,
     throw SkpWriteError("component definition '" + definition.name() +
                         "' is still open - call close() on it before calling add_instance");
   }
-  auto matrix = detail::resolve_matrix3x3(options.matrix3x3, options.rotation);
+  auto matrix = detail::resolve_placement(options.translation, options.matrix3x3, options.rotation);
   OrderedAttributeDictList dicts =
       detail::resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                       options.attribute_dicts, options.ordered_attribute_dicts);
@@ -3178,7 +3292,7 @@ void SkpBuilder::add_group_instance(const ComponentDefinitionBuilder& definition
     throw SkpWriteError("component definition '" + definition.name() +
                         "' is still open - call close() on it before calling add_group_instance");
   }
-  auto matrix = detail::resolve_matrix3x3(options.matrix3x3, options.rotation);
+  auto matrix = detail::resolve_placement(options.translation, options.matrix3x3, options.rotation);
   OrderedAttributeDictList dicts =
       detail::resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                       options.attribute_dicts, options.ordered_attribute_dicts);
@@ -3194,6 +3308,7 @@ void SkpBuilder::add_group_instance(const ComponentDefinitionBuilder& definition
 void SkpBuilder::add_image(const std::filesystem::path& image_path, double width, double height,
                            const ImageOptions& options) {
   detail::check_layer_handle(*this, options.layer);
+  auto matrix = detail::resolve_placement(options.translation, options.matrix3x3, options.rotation);
   int mat =
       add_texture_material("__openskp_image_" + std::to_string(impl_->material_count), image_path,
                            std::nullopt, std::nullopt, std::nullopt, options.filename);
@@ -3212,7 +3327,6 @@ void SkpBuilder::add_image(const std::filesystem::path& image_path, double width
   image_def.add_face({{0.0, 0.0, 0.0}, {width, 0.0, 0.0}, {width, height, 0.0}, {0.0, height, 0.0}},
                      face_opts);
   image_def.close();
-  auto matrix = detail::resolve_matrix3x3(options.matrix3x3, options.rotation);
   impl_->ensure_geometry_writer();
   impl_->new_entity_count += impl_->geometry_writer->write_image(
       image_def.slot(), options.translation, matrix, options.layer.value_or(0), options.hidden);
@@ -3223,7 +3337,9 @@ void SkpBuilder::add_face(const std::vector<Point3>& points, const FaceOptions& 
   detail::check_material_handle(*this, options.material, "material");
   detail::check_material_handle(*this, options.back_material, "back_material");
   detail::check_layer_handle(*this, options.layer);
+  detail::check_finite_points(points, "face");
   if (points.size() < 3) throw SkpWriteError("a face needs at least 3 points");
+  for (const auto& hole : options.holes) detail::check_finite_points(hole, "face hole");
   OrderedAttributeDictList dicts =
       detail::named_dicts(options.dictionaries, options.attributes, options.attribute_dict_name,
                           options.attribute_dicts, options.ordered_attribute_dicts);
@@ -3248,6 +3364,9 @@ void SkpBuilder::add_circle(Point3 center, Point3 normal, double radius,
   detail::check_layer_handle(*this, options.layer);
   detail::resolve_attribute_dicts(options.attributes, options.attribute_dict_name,
                                   options.attribute_dicts, options.ordered_attribute_dicts);
+  Point3 n = detail::normalize3(normal);
+  detail::positive_radius(radius);
+  detail::check_finite_curve(center, n, radius);
   impl_->ensure_geometry_writer();
   impl_->new_entity_count +=
       detail::do_add_circle(*impl_->geometry_writer, impl_->vertex_slots, impl_->edge_registry,
@@ -3257,6 +3376,9 @@ void SkpBuilder::add_circle(Point3 center, Point3 normal, double radius,
 
 void SkpBuilder::add_arc(Point3 center, Point3 normal, double radius, double start_angle,
                          double end_angle, const ArcOptions& options) {
+  Point3 n = detail::normalize3(normal);
+  detail::positive_radius(radius);
+  detail::check_finite_curve(center, n, radius, start_angle, end_angle);
   impl_->ensure_geometry_writer();
   impl_->new_entity_count +=
       detail::do_add_arc(*impl_->geometry_writer, impl_->vertex_slots, impl_->edge_registry, center,
@@ -3266,6 +3388,8 @@ void SkpBuilder::add_arc(Point3 center, Point3 normal, double radius, double sta
 
 void SkpBuilder::add_polyline(const std::vector<Point3>& points, const PolylineOptions& options) {
   detail::check_layer_handle(*this, options.layer);
+  detail::check_finite_points(points, "polyline");
+  if (points.size() < 2) throw SkpWriteError("a polyline needs at least 2 points");
   impl_->ensure_geometry_writer();
   impl_->new_entity_count += detail::do_add_polyline(*impl_->geometry_writer, impl_->vertex_slots,
                                                      impl_->edge_registry, points, options);

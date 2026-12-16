@@ -37,7 +37,7 @@ jobs:
 
       - name: Expected numbers match the models
         run: |
-          python -m pip install --quiet openskp==1.8.0
+          python -m pip install --quiet openskp==1.10.0
           python tools/repo_checks.py expected
 
       - name: The PR has a test report

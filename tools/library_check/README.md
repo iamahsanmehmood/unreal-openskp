@@ -13,6 +13,6 @@ python tools/library_check/compare.py out.txt tests/expected/garden_studio.json
 
 On Linux and macOS the program is at `build/library_check/library_check`.
 
-The first configure downloads OpenSKP at tag `cpp-v1.8.0`. To use a copy you already have, add `-DOPENSKP_CPP_DIR=<path to openskp/packages/cpp>`.
+The first configure downloads OpenSKP at tag `cpp-v1.10.0`. To use a copy you already have, add `-DOPENSKP_CPP_DIR=<path to openskp/packages/cpp>`.
 
 It is also the shortest example of calling the library: open a file, build the instanced scene, walk the meshes and the placements.

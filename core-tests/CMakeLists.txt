@@ -60,7 +60,7 @@ target_include_directories(OpenSKPCore
     "${OPENSKP_THIRDPARTY_DIR}/openskp/src"
     "${OPENSKP_CORE_DIR}/Private/ThirdPartyGenerated"
     "${OPENSKP_THIRDPARTY_DIR}/miniz"
-    "${OPENSKP_THIRDPARTY_DIR}/stb"
+    "${OPENSKP_THIRDPARTY_DIR}/openskp/third_party/stb"
 )
 
 target_compile_definitions(OpenSKPCore PUBLIC OPENSKP_STATIC_DEFINE)
@@ -94,4 +94,5 @@ add_test(NAME tags_and_hidden_things COMMAND core_tests tags_and_hidden_things)
 add_test(NAME reimport_determinism COMMAND core_tests reimport_determinism)
 add_test(NAME damaged_files COMMAND core_tests damaged_files)
 add_test(NAME names_and_damaged_files COMMAND core_tests names_and_damaged_files)
+add_test(NAME far_origin_mesh_origin COMMAND core_tests far_origin_mesh_origin)
 add_test(NAME all_test_models COMMAND core_tests all_test_models)

@@ -22,7 +22,7 @@ The script saves `<UE_OUT>/<model>.skp`, writes one 1280 × 720 picture per save
 After a run:
 
 1. Copy the `.skp` to `tests/models/`.
-2. Make its expected numbers: `python tools/make_expected.py tests/models/<model>.skp tests/expected/<model>.json` (clean `openskp==1.8.0` environment, see [TESTING.md](../../docs/TESTING.md#expected-numbers)).
+2. Make its expected numbers: `python tools/make_expected.py tests/models/<model>.skp tests/expected/<model>.json` (clean `openskp==1.10.0` environment, see [TESTING.md](../../docs/TESTING.md#expected-numbers)).
 3. Check that OpenSKP C++ gives the same numbers: [library_check](../library_check/README.md).
 4. Convert the pictures to JPEG in `tests/reference/`, named `<model>_<view>.jpg`.
 

@@ -17,17 +17,22 @@
 #include "face_groups.hpp"
 #include "glb_textures.hpp"
 
-#define TINYGLTF_IMPLEMENTATION
+#undef TINYGLTF_IMPLEMENTATION
+#ifndef TINYGLTF_NO_STB_IMAGE
 #define TINYGLTF_NO_STB_IMAGE
+#endif
+#ifndef TINYGLTF_NO_STB_IMAGE_WRITE
 #define TINYGLTF_NO_STB_IMAGE_WRITE
-#define tinygltf openskp_tinygltf_instanced
+#endif
+#define tinygltf openskp_tinygltf
 #include <tiny_gltf.h>
 #undef tinygltf
 
 namespace openskp {
 namespace {
+namespace instanced_glb_detail {
 
-namespace gltf = openskp_tinygltf_instanced;
+namespace gltf = openskp_tinygltf;
 
 constexpr std::size_t kGlbLimit = std::numeric_limits<std::uint32_t>::max();
 
@@ -220,8 +225,14 @@ gltf::Model make_model(const InstancedScene& scene, const InstancedGlbOptions& o
     const std::optional<int> mapped_tex = resolved_mat.gltf_texture_index;
     if (mapped_tex) {
       if (source.colorized && !resolved_mat.colorize_baked) {
-        material.pbrMetallicRoughness.baseColorFactor.assign(source_pbr.base_color_factor.begin(),
-                                                             source_pbr.base_color_factor.end());
+        // The unbaked image is multiplied by the material colour, and glTF's
+        // baseColorFactor is linear.
+        material.pbrMetallicRoughness.baseColorFactor = {
+            srgb_to_linear(source_pbr.base_color_factor[0]),
+            srgb_to_linear(source_pbr.base_color_factor[1]),
+            srgb_to_linear(source_pbr.base_color_factor[2]),
+            source_pbr.base_color_factor[3],
+        };
       } else {
         material.pbrMetallicRoughness.baseColorFactor = {1.0, 1.0, 1.0,
                                                          source_pbr.base_color_factor[3]};
@@ -392,13 +403,14 @@ gltf::Model make_model(const InstancedScene& scene, const InstancedGlbOptions& o
   return model;
 }
 
+}  // namespace instanced_glb_detail
 }  // namespace
 
 ByteBuffer to_instanced_glb(const InstancedScene& scene, const InstancedGlbOptions& options) {
-  auto model = make_model(scene, options);
+  auto model = instanced_glb_detail::make_model(scene, options);
   std::ostringstream stream(std::ios::binary | std::ios::out);
   try {
-    gltf::TinyGLTF writer;
+    openskp_tinygltf::TinyGLTF writer;
     if (!writer.WriteGltfSceneToStream(&model, stream, false, true) || !stream) {
       throw std::runtime_error("TinyGLTF failed to serialize the instanced scene");
     }
@@ -407,10 +419,10 @@ ByteBuffer to_instanced_glb(const InstancedScene& scene, const InstancedGlbOptio
   } catch (const std::exception& error) {
     throw std::runtime_error(std::string("failed to serialize instanced GLB: ") + error.what());
   }
-  model = gltf::Model{};
+  model = openskp_tinygltf::Model{};
 
   const auto serialized = stream.str();
-  if (serialized.size() > kGlbLimit) {
+  if (serialized.size() > instanced_glb_detail::kGlbLimit) {
     throw std::length_error("serialized GLB exceeds its 32-bit file-size limit");
   }
   return ByteBuffer(serialized.begin(), serialized.end());

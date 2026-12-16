@@ -7,7 +7,7 @@
   },
   "generated_with": {
     "library": "openskp (Python)",
-    "version": "1.8.0",
+    "version": "1.10.0",
     "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
   },
   "counts": {
@@ -15,7 +15,7 @@
     "mesh_sections": 12,
     "triangles": 140,
     "back_triangles": 70,
-    "vertices": 248,
+    "vertices": 272,
     "materials": 6,
     "textures": 0,
     "nodes": 22,
@@ -71,7 +71,7 @@
       "sections": 2,
       "triangles": 24,
       "back_triangles": 12,
-      "vertices": 42,
+      "vertices": 48,
       "materials": [
         "",
         "Timber"
@@ -84,7 +84,7 @@
       "sections": 2,
       "triangles": 40,
       "back_triangles": 20,
-      "vertices": 66,
+      "vertices": 72,
       "materials": [
         "",
         "Fabric"
@@ -97,7 +97,7 @@
       "sections": 2,
       "triangles": 24,
       "back_triangles": 12,
-      "vertices": 42,
+      "vertices": 48,
       "materials": [
         "",
         "Rug red"
@@ -110,7 +110,7 @@
       "sections": 2,
       "triangles": 24,
       "back_triangles": 12,
-      "vertices": 42,
+      "vertices": 48,
       "materials": [
         "",
         "Concrete"

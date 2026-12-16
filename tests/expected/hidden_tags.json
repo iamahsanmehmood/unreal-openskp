@@ -7,7 +7,7 @@
   },
   "generated_with": {
     "library": "openskp (Python)",
-    "version": "1.8.0",
+    "version": "1.10.0",
     "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
   },
   "counts": {
@@ -15,7 +15,7 @@
     "mesh_sections": 6,
     "triangles": 68,
     "back_triangles": 34,
-    "vertices": 120,
+    "vertices": 136,
     "materials": 4,
     "textures": 0,
     "nodes": 10,
@@ -86,7 +86,7 @@
       "sections": 2,
       "triangles": 24,
       "back_triangles": 12,
-      "vertices": 38,
+      "vertices": 48,
       "materials": [
         "",
         "Wood"
@@ -99,7 +99,7 @@
       "sections": 2,
       "triangles": 24,
       "back_triangles": 12,
-      "vertices": 42,
+      "vertices": 48,
       "materials": [
         "",
         "Leaf"

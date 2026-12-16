@@ -1110,6 +1110,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FOpenSKPAllModelsSceneImportTest::RunTest(const FString& Parameters)
 {
 	const TCHAR* ModelStems[] = {
+		TEXT("far_origin"),
 		TEXT("garden_studio"),
 		TEXT("garden_studio_su2017"),
 		TEXT("garden_studio_su2025"),
@@ -1345,5 +1346,149 @@ bool FOpenSKPAllModelsSceneImportTest::RunTest(const FString& Parameters)
 		ModelWorld->DestroyWorld(/*bInformEngineOfWorld=*/false);
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOpenSKPFarOriginHierarchyAndReimportTest,
+	"OpenSKP.Hierarchy.FarOriginWithChildAndReimport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOpenSKPFarOriginHierarchyAndReimportTest::RunTest(const FString& Parameters)
+{
+	const FString SkpPath = FindHierarchyRepoFile(TEXT("tests/models/far_origin.skp"));
+	const FString JsonPath = FindHierarchyRepoFile(TEXT("tests/expected/far_origin.json"));
+	TestFalse(TEXT("Located tests/models/far_origin.skp"), SkpPath.IsEmpty());
+	TestFalse(TEXT("Located tests/expected/far_origin.json"), JsonPath.IsEmpty());
+	if (SkpPath.IsEmpty() || JsonPath.IsEmpty())
+	{
+		return false;
+	}
+
+	const FString BaseContentPath = TEXT("/Game/OpenSKPTests/HierarchyFarOrigin");
+
+	auto FindActorByLabel = [](const TArray<AActor*>& Actors, const TCHAR* Label) -> AActor*
+	{
+		for (AActor* Actor : Actors)
+		{
+			if (Actor && Actor->GetActorLabel() == Label)
+			{
+				return Actor;
+			}
+		}
+		return nullptr;
+	};
+
+	auto ComputeActorWorldBox = [](AActor* Actor) -> FBox
+	{
+		FBox Box(ForceInit);
+		if (AStaticMeshActor* MeshActor = Cast<AStaticMeshActor>(Actor))
+		{
+			if (UStaticMeshComponent* Comp = MeshActor->GetStaticMeshComponent())
+			{
+				Comp->UpdateComponentToWorld();
+				Comp->UpdateBounds();
+				Box = Comp->Bounds.GetBox();
+			}
+		}
+		return Box;
+	};
+
+	auto VerifyFarOriginActors = [&](const FSceneImportVerificationResult& Result, const TCHAR* PassLabel)
+	{
+		AActor* OriginActor = FindActorByLabel(Result.SpawnedActors, TEXT("Origin marker"));
+		AActor* FarParentActor = FindActorByLabel(Result.SpawnedActors, TEXT("Far parent"));
+		AActor* NestedChildActor = FindActorByLabel(Result.SpawnedActors, TEXT("Nested child"));
+
+		TestNotNull(FString::Printf(TEXT("[%s] found Origin marker actor"), PassLabel), OriginActor);
+		TestNotNull(FString::Printf(TEXT("[%s] found Far parent actor"), PassLabel), FarParentActor);
+		TestNotNull(FString::Printf(TEXT("[%s] found Nested child actor"), PassLabel), NestedChildActor);
+		if (!OriginActor || !FarParentActor || !NestedChildActor)
+		{
+			return;
+		}
+
+		TestTrue(
+			FString::Printf(TEXT("[%s] Nested child is parented under Far parent"), PassLabel),
+			NestedChildActor->GetAttachParentActor() == FarParentActor);
+
+		// Check Far parent pivot reflects mesh_origin folded into node transform (~600, -200, 200 cm):
+		const FVector FarPivot = FarParentActor->GetActorLocation();
+		TestTrue(
+			FString::Printf(TEXT("[%s] Far parent pivot moved to mesh_origin (%s)"), PassLabel, *FarPivot.ToString()),
+			FVector::Dist(FarPivot, FVector(600.0, -200.0, 200.0)) <= 0.1);
+
+		const FBox OriginBox = ComputeActorWorldBox(OriginActor);
+		const FBox FarBox = ComputeActorWorldBox(FarParentActor);
+		const FBox ChildBox = ComputeActorWorldBox(NestedChildActor);
+
+		TestTrue(
+			FString::Printf(TEXT("[%s] Origin marker world box min/max (%s .. %s)"), PassLabel, *OriginBox.Min.ToString(), *OriginBox.Max.ToString()),
+			FVector::Dist(OriginBox.Min, FVector(0.0, -100.0, 0.0)) <= 0.1 &&
+			FVector::Dist(OriginBox.Max, FVector(100.0, 0.0, 100.0)) <= 0.1);
+		TestTrue(
+			FString::Printf(TEXT("[%s] Far parent world box min/max (%s .. %s)"), PassLabel, *FarBox.Min.ToString(), *FarBox.Max.ToString()),
+			FVector::Dist(FarBox.Min, FVector(400.0, -300.0, 0.0)) <= 0.1 &&
+			FVector::Dist(FarBox.Max, FVector(800.0, -100.0, 300.0)) <= 0.1);
+		TestTrue(
+			FString::Printf(TEXT("[%s] Nested child world box min/max (%s .. %s)"), PassLabel, *ChildBox.Min.ToString(), *ChildBox.Max.ToString()),
+			FVector::Dist(ChildBox.Min, FVector(550.0, -250.0, 300.0)) <= 0.1 &&
+			FVector::Dist(ChildBox.Max, FVector(650.0, -150.0, 400.0)) <= 0.1);
+
+		FBox Combined(ForceInit);
+		Combined += OriginBox;
+		Combined += FarBox;
+		Combined += ChildBox;
+		const FVector CombinedSize = Combined.GetSize();
+		TestTrue(
+			FString::Printf(TEXT("[%s] overall model size == 800 x 300 x 400 cm (got %s)"), PassLabel, *CombinedSize.ToString()),
+			FVector::Dist(CombinedSize, FVector(800.0, 300.0, 400.0)) <= 0.1);
+	};
+
+	// Pass 1: initial Import Into Level
+	UWorld* World1 = UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld=*/false, TEXT("OpenSKPFarOriginWorld1"));
+	TestNotNull(TEXT("Created first far_origin test world"), World1);
+	if (!World1)
+	{
+		return false;
+	}
+
+	FSceneImportVerificationResult Result1;
+	VerifySceneImportHierarchyBoundsAndAttributes(
+		*this,
+		World1,
+		TEXT("far_origin"),
+		SkpPath,
+		JsonPath,
+		BaseContentPath,
+		Result1);
+	VerifyFarOriginActors(Result1, TEXT("pass1"));
+	World1->DestroyWorld(/*bInformEngineOfWorld=*/false);
+
+	// Pass 2: reimport into the exact same Content Browser folder — zero duplicate assets, identical world bounds
+	UWorld* World2 = UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld=*/false, TEXT("OpenSKPFarOriginWorld2"));
+	TestNotNull(TEXT("Created second far_origin test world"), World2);
+	if (!World2)
+	{
+		ClearHierarchyDirtyPackages(BaseContentPath);
+		return false;
+	}
+
+	FSceneImportVerificationResult Result2;
+	VerifySceneImportHierarchyBoundsAndAttributes(
+		*this,
+		World2,
+		TEXT("far_origin"),
+		SkpPath,
+		JsonPath,
+		BaseContentPath,
+		Result2);
+	VerifyFarOriginActors(Result2, TEXT("reimport"));
+
+	TestEqual(TEXT("[reimport] StaticMesh count unchanged (no duplicates)"), Result2.MeshesByName.Num(), 3);
+	TestEqual(TEXT("[reimport] MaterialInstance count unchanged (no duplicates)"), Result2.MaterialsByName.Num(), 3);
+
+	ClearHierarchyDirtyPackages(BaseContentPath);
+	World2->DestroyWorld(/*bInformEngineOfWorld=*/false);
 	return true;
 }

@@ -70,11 +70,11 @@ Unreal's default sky light and automatic exposure make colours look lighter than
 For every test model in `tests/models/` there is one file in `tests/expected/`. It is produced from the model by OpenSKP itself:
 
 ```
-pip install openskp==1.8.0
+pip install openskp==1.10.0
 python tools/make_expected.py tests/models/garden_studio.skp tests/expected/garden_studio.json
 ```
 
-Use a clean Python environment for this. The script stops if the library version is not 1.8.0 or if its triangulation package is missing, because the numbers would then be wrong without any error.
+Use a clean Python environment for this. The script stops if the library version is not 1.10.0 or if its triangulation package is missing, because the numbers would then be wrong without any error.
 
 Nobody edits these files by hand. The maintainers add test models and their expected numbers. If you think a number is wrong, that is a finding: open a bug and say which number and why.
 
@@ -97,11 +97,11 @@ Lists are in name order, A to Z, not in the order the library returns them. Comp
 
 Material names are not always unique. A model with unpainted faces has two materials with no name: the style's front colour and its back colour. A SketchUp material used both one-sided and two-sided appears twice under the same name. Compare such materials by name, colour and Two Sided together. The names the plugin gives their assets (`Default`, `Default_2`, `Pink_2`) follow a fixed order: section 8 of the spec (D-20).
 
-**The Python package made the numbers; the plugin uses the C++ library.** `tools/library_check` proves that both give the same numbers. The maintainers run it whenever a model is added or the library version is raised. With OpenSKP C++ 1.8.0 it passes for every model below.
+**The Python package made the numbers; the plugin uses the C++ library.** `tools/library_check` proves that both give the same numbers. The maintainers run it whenever a model is added or the library version is raised. With OpenSKP C++ 1.10.0 it passes for every model below.
 
 ## The test models
 
-All of them are ours: drawn by a script (`garden_studio.skp` by OpenSKP's writer, the others by SketchUp 2025 running [tools/sketchup/build_test_models.rb](../tools/sketchup/README.md)).
+All of them are ours: drawn by a script (`garden_studio.skp` by OpenSKP's writer, `far_origin.skp` by [tools/make_far_origin_model.py](../tools/make_far_origin_model.py), the others by SketchUp 2025 running [tools/sketchup/build_test_models.rb](../tools/sketchup/README.md)).
 
 | Model | What it tests | Meshes | Sections | Triangles | Materials | Placed parts | Scenes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -111,14 +111,13 @@ All of them are ours: drawn by a script (`garden_studio.skp` by OpenSKP's writer
 | `two_sided.skp` | Single faces painted front only, back only, both the same, each side different, and not at all | 5 | 9 | 18 | 7 | 5 | 2 |
 | `unpainted.skp` | Faces with no paint: loose, in a component, in placements painted as a whole, in a group with one painted face, and an open sheet. The style's face colours are cream (front) and blue (back) | 6 | 11 | 90 | 7 | 5 | 2 |
 | `hidden_tags.skp` | Hidden parts, a hidden group, a tag that is off, a tag hidden in one scene only, a hidden face | 3 | 6 | 68 | 4 | 10 | 2 |
-| `garden_studio_su2017.skp` | The garden saved by SketchUp 2025 as a SketchUp 2017 file | 13 | 20 | 616 | 18 | 99 | 0 (see below) |
+| `garden_studio_su2017.skp` | The garden saved by SketchUp 2025 as a SketchUp 2017 file | 13 | 20 | 616 | 18 | 99 | 4 |
 | `garden_studio_su2025.skp` | The garden saved by SketchUp 2025 in its own format (SketchUp 2021 and later) | 13 | 20 | 616 | 18 | 99 | 4 |
+| `far_origin.skp` | A component drawn >100 m from its own origin (`mesh_origin`) with a nested child inside, plus an origin marker | 3 | 3 | 36 | 3 | 3 | 1 |
 
 Notes:
 
 - The two garden copies have no pictures of their own. They are the same model, so compare them with the `garden_studio_*.jpg` pictures.
-- In `garden_studio_su2017.skp`, OpenSKP 1.8.0 reads no scenes, although SketchUp shows four (iamahsanmehmood/openskp#836). The expected numbers record what the library gives today.
-- In both garden copies `Glass` is opaque, and SketchUp agrees. In `garden_studio.skp` the library reads it as translucent, but SketchUp shows it opaque (iamahsanmehmood/openskp#837). The plugin follows the library; the expected numbers will change when the library does.
 
 ## Damaged files
 

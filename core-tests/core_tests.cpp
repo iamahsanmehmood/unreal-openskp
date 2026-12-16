@@ -1880,8 +1880,166 @@ void TestDamagedFiles(const std::filesystem::path& repo_root, TestContext& ctx) 
         "valid garden_studio.skp still loads cleanly after damaged-file failures");
 }
 
+void TestFarOriginMeshOrigin(const std::filesystem::path& repo_root, TestContext& ctx) {
+    const std::filesystem::path skp_path = repo_root / "tests" / "models" / "far_origin.skp";
+    const std::filesystem::path json_path = repo_root / "tests" / "expected" / "far_origin.json";
+
+    json expected;
+    if (!LoadExpectedJson(json_path, expected, ctx)) {
+        return;
+    }
+
+    // 1. Build ImportPlan and validate against far_origin.json.
+    const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+    ctx.Check(loaded.ok() && loaded.plan() != nullptr, "far_origin: LoadedImportPlan::FromFile ok");
+    if (!loaded.ok() || loaded.plan() == nullptr) {
+        return;
+    }
+    const ImportPlan& plan = *loaded.plan();
+    VerifyPlanAgainstExpectedJson("far_origin", plan, expected, ctx);
+
+    // 2. Verify local vertices of Far parent stay near (0, 0, 0) instead of 15,000+ cm away,
+    // proving OpenSKP 1.10.0 shifted vertices by a non-zero >100 m mesh_origin.
+    bool saw_far_mesh = false;
+    for (const PlannedMesh& mesh : plan.meshes) {
+        if (mesh.definition_name == "Far parent") {
+            saw_far_mesh = true;
+            for (const PlannedSection& sec : mesh.sections) {
+                for (const Vec3f& v : sec.positions_cm) {
+                    ctx.Check(
+                        std::abs(v.x) < 500.0f && std::abs(v.y) < 500.0f && std::abs(v.z) < 500.0f,
+                        "far_origin: Far parent local vertex kept near origin by mesh_origin");
+                }
+            }
+        }
+    }
+    ctx.Check(saw_far_mesh, "far_origin: found Far parent mesh in ImportPlan");
+
+    // 3. Verify Far parent's local_matrix_ue folded +mesh_origin and Nested child's local_matrix_ue undid -mesh_origin.
+    bool checked_far_and_child_local = false;
+    for (const PlannedNode& root_child : plan.root_node.children) {
+        if (root_child.actor_label == "Far parent") {
+            ctx.CheckNear(root_child.local_matrix_ue[12], 600.0, 0.1, "Far parent local translation X");
+            ctx.CheckNear(root_child.local_matrix_ue[13], -200.0, 0.1, "Far parent local translation Y");
+            ctx.CheckNear(root_child.local_matrix_ue[14], 200.0, 0.1, "Far parent local translation Z");
+            ctx.CheckEq(root_child.children.size(), std::size_t{1}, "Far parent direct child count");
+            if (!root_child.children.empty()) {
+                const PlannedNode& nested = root_child.children[0];
+                ctx.CheckEq(nested.actor_label, std::string("Nested child"), "Far parent child name");
+                ctx.CheckNear(nested.local_matrix_ue[12], -50.0, 0.1, "Nested child local translation X (mesh_origin undone)");
+                ctx.CheckNear(nested.local_matrix_ue[13], 50.0, 0.1, "Nested child local translation Y (mesh_origin undone)");
+                ctx.CheckNear(nested.local_matrix_ue[14], 100.0, 0.1, "Nested child local translation Z (mesh_origin undone)");
+                checked_far_and_child_local = true;
+            }
+        }
+    }
+    ctx.Check(checked_far_and_child_local, "far_origin: verified Far parent + Nested child local matrices");
+
+    // 4. Verify exact accumulated world bounds of each placed node (Origin marker, Far parent, Nested child).
+    auto multiply_row = [](const std::array<double, 16>& a, const std::array<double, 16>& b) {
+        std::array<double, 16> out{};
+        for (std::size_t r = 0; r < 4; ++r) {
+            for (std::size_t c = 0; c < 4; ++c) {
+                double sum = 0.0;
+                for (std::size_t k = 0; k < 4; ++k) {
+                    sum += a[r * 4 + k] * b[k * 4 + c];
+                }
+                out[r * 4 + c] = sum;
+            }
+        }
+        return out;
+    };
+    auto transform_pt = [](const Vec3f& p, const std::array<double, 16>& m) {
+        return Vec3d{
+            p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12],
+            p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13],
+            p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14],
+        };
+    };
+
+    struct NodeBox {
+        Vec3d min_cm{1e30, 1e30, 1e30};
+        Vec3d max_cm{-1e30, -1e30, -1e30};
+        Vec3d pivot_cm{0.0, 0.0, 0.0};
+        bool found = false;
+    };
+    std::map<std::string, NodeBox> boxes_by_name;
+
+    auto walk = [&](auto& self, const PlannedNode& node, const std::array<double, 16>& parent_world) -> void {
+        const std::array<double, 16> world = multiply_row(node.local_matrix_ue, parent_world);
+        if (node.mesh_index.has_value() && !node.actor_label.empty()) {
+            const PlannedMesh& mesh = plan.meshes[*node.mesh_index];
+            NodeBox box;
+            box.found = true;
+            box.pivot_cm = Vec3d{world[12], world[13], world[14]};
+            for (const PlannedSection& sec : mesh.sections) {
+                for (const Vec3f& v : sec.positions_cm) {
+                    const Vec3d wp = transform_pt(v, world);
+                    box.min_cm.x = std::min(box.min_cm.x, wp.x);
+                    box.min_cm.y = std::min(box.min_cm.y, wp.y);
+                    box.min_cm.z = std::min(box.min_cm.z, wp.z);
+                    box.max_cm.x = std::max(box.max_cm.x, wp.x);
+                    box.max_cm.y = std::max(box.max_cm.y, wp.y);
+                    box.max_cm.z = std::max(box.max_cm.z, wp.z);
+                }
+            }
+            boxes_by_name[node.actor_label] = box;
+        }
+        for (const PlannedNode& child : node.children) {
+            self(self, child, world);
+        }
+    };
+    const std::array<double, 16> identity = {
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+    };
+    walk(walk, plan.root_node, identity);
+
+    auto check_box = [&](const std::string& name, Vec3d exp_min, Vec3d exp_max) {
+        const auto it = boxes_by_name.find(name);
+        ctx.Check(it != boxes_by_name.end() && it->second.found, "far_origin: found world box for " + name);
+        if (it == boxes_by_name.end()) {
+            return;
+        }
+        ctx.CheckNear(it->second.min_cm.x, exp_min.x, 0.1, name + " world min X");
+        ctx.CheckNear(it->second.min_cm.y, exp_min.y, 0.1, name + " world min Y");
+        ctx.CheckNear(it->second.min_cm.z, exp_min.z, 0.1, name + " world min Z");
+        ctx.CheckNear(it->second.max_cm.x, exp_max.x, 0.1, name + " world max X");
+        ctx.CheckNear(it->second.max_cm.y, exp_max.y, 0.1, name + " world max Y");
+        ctx.CheckNear(it->second.max_cm.z, exp_max.z, 0.1, name + " world max Z");
+    };
+
+    check_box("Origin marker", {0.0, -100.0, 0.0}, {100.0, 0.0, 100.0});
+    check_box("Far parent", {400.0, -300.0, 0.0}, {800.0, -100.0, 300.0});
+    check_box("Nested child", {550.0, -250.0, 300.0}, {650.0, -150.0, 400.0});
+
+    // Far parent's pivot shifted to mesh_origin folded into its world transform:
+    const auto far_it = boxes_by_name.find("Far parent");
+    if (far_it != boxes_by_name.end()) {
+        ctx.CheckNear(far_it->second.pivot_cm.x, 600.0, 0.1, "Far parent pivot X");
+        ctx.CheckNear(far_it->second.pivot_cm.y, -200.0, 0.1, "Far parent pivot Y");
+        ctx.CheckNear(far_it->second.pivot_cm.z, 200.0, 0.1, "Far parent pivot Z");
+    }
+
+    // 5. Reimport determinism: loading a second time produces identical UIDs, matrices, and bounds.
+    const LoadedImportPlan loaded2 = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+    ctx.Check(loaded2.ok() && loaded2.plan() != nullptr, "far_origin: second load ok");
+    if (loaded2.ok() && loaded2.plan() != nullptr) {
+        const ImportPlan& plan2 = *loaded2.plan();
+        ctx.CheckEq(plan2.meshes.size(), plan.meshes.size(), "far_origin reimport mesh count");
+        ctx.CheckEq(plan2.materials.size(), plan.materials.size(), "far_origin reimport material count");
+        ctx.CheckEq(plan2.root_node.children.size(), plan.root_node.children.size(), "far_origin reimport root children");
+        for (std::size_t i = 0; i < plan.meshes.size() && i < plan2.meshes.size(); ++i) {
+            ctx.CheckEq(plan2.meshes[i].asset_name, plan.meshes[i].asset_name, "far_origin reimport mesh asset_name");
+        }
+    }
+}
+
 void TestAllTestModels(const std::filesystem::path& repo_root, TestContext& ctx) {
     const std::vector<std::string> stems = {
+        "far_origin",
         "garden_studio",
         "garden_studio_su2017",
         "garden_studio_su2025",
@@ -1957,6 +2115,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "names_and_damaged_files") {
         ran_any = true;
         TestNamesAndDamagedFiles(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "far_origin_mesh_origin") {
+        ran_any = true;
+        TestFarOriginMeshOrigin(repo_root, ctx);
     }
     if (filter == "all" || filter == "all_test_models") {
         ran_any = true;

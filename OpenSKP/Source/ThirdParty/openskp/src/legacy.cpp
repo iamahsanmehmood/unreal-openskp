@@ -336,7 +336,7 @@ using Entry = LegacySlotEntry;
 // and, for slots past 0x7fff, the big-tag escape (0x7fff followed by a u32
 // of 0x80000000|slot).
 bool is_class_ref(const ByteBuffer& d, size_t p, uint64_t slot) {
-  if (slot <= 0x7fff) {
+  if (slot < 0x7fff) {
     return p + 2 <= d.size() && read_u16(d, p) == (0x8000 | slot);
   }
   return p + 6 <= d.size() && read_u16(d, p) == 0x7fff &&
@@ -380,6 +380,7 @@ struct Archive {
   uint64_t current_loop{};
   bool in_entity_list{};
   bool seen_line_style{};
+  std::unordered_set<uint64_t> layer_slots;
   std::unordered_map<uint64_t, Entry> slots;
   std::unordered_map<std::string, uint64_t> class_slot;
   std::unordered_map<std::string, uint64_t> first_class_slot;
@@ -503,19 +504,25 @@ struct Archive {
   // slot the walk has not reached yet - SketchUp serializes a
   // label/dimension BEFORE the entity it anchors to when both live in the
   // same entity list, so the reference can legitimately point forward.
-  std::optional<uint64_t> entity_ref(bool allow_inline = false) {
+  std::optional<LegacyPathEntry> entity_ref_full(bool allow_inline = false) {
     const auto start = r.p;
     auto tag = r.u16();
     if (!tag) return std::nullopt;
     if (tag == 0x7fff) {
       auto big = r.u32();
-      if (!(big & 0x80000000)) return big;
+      if (!(big & 0x80000000)) return LegacyPathEntry{big, false};
     } else if (tag != 0xffff && !(tag & 0x8000)) {
-      return tag;
+      return LegacyPathEntry{tag, false};
     }
     if (!allow_inline) throw std::runtime_error("entity ref is a new object");
     r.p = start;
-    return std::get<0>(object());
+    return LegacyPathEntry{std::get<0>(object()), true};
+  }
+
+  std::optional<uint64_t> entity_ref(bool allow_inline = false) {
+    auto entry = entity_ref_full(allow_inline);
+    if (!entry) return std::nullopt;
+    return entry->slot;
   }
 
   // The instance paths that follow each connection ref (see
@@ -536,11 +543,6 @@ struct Archive {
       if (!res.second.empty() && res.second_new[0]) inline_stack.back().push_back(*res.second[0]);
     }
     return res;
-  }
-
-  bool connection_paths() {
-    auto res = connection_paths_full();
-    return !res.extra && res.first.empty() && res.second.empty();
   }
 
   // The walker slot of the back-reference at the cursor, without moving it;
@@ -695,14 +697,17 @@ struct Archive {
     // 0x7fff, so both object forms are unambiguous.
     auto lay_cs = class_slot.find("CLayer");
     auto tag = read_u16(r.d, r.p);
-    if (lay_cs != class_slot.end() && tag == (0x8000 | lay_cs->second)) {
+    if (lay_cs != class_slot.end() && is_class_ref(r.d, r.p, lay_cs->second)) {
       object("CLayer");
       v.layer = 0;  // by-object layer: keep the default id
     } else if (tag == 0x7fff) {
       r.u16();
       auto big = r.u32();
       if (big & 0x80000000) throw std::runtime_error("drawbase layer: unexpected class");
-      v.layer = 0;  // by-object layer (back-ref)
+      std::optional<uint64_t> slot = (!burns.empty() && big >= burns[0].first)
+                                         ? translate_ref(big)
+                                         : std::optional<uint64_t>(big);
+      v.layer = (slot && layer_slots.count(*slot)) ? int(*slot) : 0;
     } else {
       v.layer = r.u16();
     }
@@ -720,7 +725,13 @@ struct Archive {
       return true;
     auto lay_cs = class_slot.find("CLayer");
     if (lay_cs != class_slot.end() && is_class_ref(r.d, at, lay_cs->second)) return true;
-    return unmatched_class_ref && (tag & 0x8000) && tag != 0xffff;
+    if (unmatched_class_ref) {
+      if ((tag & 0x8000) && tag != 0xffff) return true;
+      if (tag == 0x7fff && at + 6 <= r.d.size()) {
+        return (read_u32(r.d, at + 2) & 0x80000000u) != 0;
+      }
+    }
+    return false;
   }
 
   // A tag may point at a line style right after its 21-byte tail: nothing
@@ -739,29 +750,50 @@ struct Archive {
     auto tag = read_u16(r.d, r.p);
     constexpr std::string_view kCls = "CCustomLineStyle";
     bool probing = base >= (uint64_t(1) << 20);
+    auto matches_cls_slot = [&](int64_t ref_slot) -> bool {
+      auto cs_it = class_slot.find(std::string(kCls));
+      if (cs_it == class_slot.end()) return false;
+      int64_t cs = int64_t(cs_it->second);
+      if (probing) {
+        auto cs0_it = first_class_slot.find(std::string(kCls));
+        auto lay_it = class_slot.find("CLayer");
+        auto lay0_it = first_class_slot.find("CLayer");
+        if (cs0_it != first_class_slot.end() && cs_it->second == cs0_it->second &&
+            lay_it != class_slot.end() && lay0_it != first_class_slot.end()) {
+          cs += int64_t(lay_it->second) - int64_t(lay0_it->second);
+        }
+      }
+      return cs == ref_slot;
+    };
+    auto matches_obj_slot = [&](uint64_t obj_slot) -> bool {
+      if (probing) return seen_line_style;
+      std::optional<uint64_t> slot = (!burns.empty() && obj_slot >= burns[0].first)
+                                         ? translate_ref(obj_slot)
+                                         : std::optional<uint64_t>(obj_slot);
+      if (!slot) return false;
+      auto it = slots.find(*slot);
+      return it != slots.end() && !it->second.cls && it->second.name == kCls;
+    };
     if (tag == 0xffff) {
       size_t at = r.p + 4;
       if (at + 2 + kCls.size() > r.d.size() || read_u16(r.d, at) != kCls.size() ||
           !std::equal(kCls.begin(), kCls.end(), r.d.begin() + at + 2)) {
         return {};
       }
-    } else if (tag & 0x8000) {
-      auto cs_it = class_slot.find(std::string(kCls));
-      if (cs_it == class_slot.end()) return {};
-      int64_t cs = int64_t(cs_it->second);
-      auto lay_it = class_slot.find("CLayer");
-      auto lay0_it = first_class_slot.find("CLayer");
-      if (lay_it != class_slot.end() && lay0_it != first_class_slot.end()) {
-        cs += int64_t(lay_it->second) - int64_t(lay0_it->second);
-      }
-      if (cs != int64_t(tag & 0x7fff)) return {};
-    } else if (tag == 0 || tag == 0x7fff) {
+    } else if (tag == 0) {
       return {};
-    } else if (probing) {
-      if (!seen_line_style) return {};
-    } else {
-      auto it = slots.find(tag);
-      if (it == slots.end() || it->second.cls || it->second.name != kCls) return {};
+    } else if (tag == 0x7fff) {
+      if (r.p + 6 > r.d.size()) return {};
+      uint32_t big = read_u32(r.d, r.p + 2);
+      if (big & 0x80000000u) {
+        if (!matches_cls_slot(int64_t(big & 0x7fffffffu))) return {};
+      } else if (!matches_obj_slot(uint64_t(big))) {
+        return {};
+      }
+    } else if (tag & 0x8000) {
+      if (!matches_cls_slot(int64_t(tag & 0x7fff))) return {};
+    } else if (!matches_obj_slot(uint64_t(tag))) {
+      return {};
     }
     auto q = object(std::string(kCls));
     return std::get<2>(q) ? std::get<2>(q)->name : std::string{};
@@ -781,15 +813,34 @@ struct Archive {
     if (clayer_record_at(r.p + kExt, true)) r.p += kExt;
   }
 
-  // True when the bytes at `at` begin a CComponentDefinition record: its
-  // first-use class declaration, or a class-ref to its known slot.
+  // True when the bytes at `at` begin a CComponentDefinition entry: its
+  // first-use class declaration, a class-ref to its known slot, or an object
+  // back-reference to a CComponentDefinition already in the store map.
   bool definition_starts_at(size_t at) const {
     if (at + 26 <= r.d.size() && r.d[at] == 0xff && r.d[at + 1] == 0xff &&
         std::equal(r.d.begin() + at + 6, r.d.begin() + at + 26, "CComponentDefinition")) {
       return true;
     }
     auto cs = class_slot.find("CComponentDefinition");
-    return cs != class_slot.end() && is_class_ref(r.d, at, cs->second);
+    if (cs != class_slot.end() && is_class_ref(r.d, at, cs->second)) {
+      return true;
+    }
+    if (at + 2 > r.d.size()) return false;
+    uint64_t slot = read_u16(r.d, at);
+    if (slot == 0x7fff) {
+      if (at + 6 > r.d.size()) return false;
+      uint32_t big = read_u32(r.d, at + 2);
+      if (big & 0x80000000u) return false;
+      slot = big;
+    } else if (!slot || (slot & 0x8000)) {
+      return false;
+    }
+    std::optional<uint64_t> walker = (!burns.empty() && slot >= burns[0].first)
+                                         ? translate_ref(slot)
+                                         : std::optional<uint64_t>(slot);
+    if (!walker) return false;
+    auto it = slots.find(*walker);
+    return it != slots.end() && !it->second.cls && it->second.name == "CComponentDefinition";
   }
 
   // v18 template Layer0 after a custom tag: <parent u16><active u16><dc u32>.
@@ -1038,7 +1089,8 @@ struct Archive {
         v->r = c[0];
         v->g = c[1];
         v->b = c[2];
-        v->a = c[3];
+        // c[3] is ignored by SketchUp (#837); opacity comes solely from the
+        // f64 + use_opacity flag below, so v->a stays 255 like texture_block().
         r.utf16();
         r.raw(8);
         v->opacity = r.f64();
@@ -1081,38 +1133,33 @@ struct Archive {
       v->camera = view;
       r.u16();
       r.utf16();
-      r.raw(ver >= 6 ? 33 : 10);
+      r.raw(ver >= 6 ? 33 : 8);
     } else if (n == "CThumbnail") {
-      preamble(v.get());
       if (ver < kFirstV4) {
-        // SketchUp 3: a fixed 129-byte camera block, no name, no image.
+        // SketchUp 3: no entity preamble; a fixed 129-byte inline camera block
+        // followed by the CDib thumbnail pointer (null or a CDib).
         r.raw(129);
       } else {
+        preamble(v.get());
         auto camera = object("CCamera");
         if (std::get<2>(camera)) v->camera = std::get<2>(camera)->camera;
-        // SketchUp 4 and 5 end the thumbnail with its camera: no trailing
-        // image pointer (not even a null one).
-        if (ver >= 6) object("CDib");
       }
+      object("CDib");
     } else if (n == "CImage") {
       // CImage: an Image entity - instance-shaped: a back-ref to the
       // (already walked) CComponentDefinition holding the image's face
-      // and texture, a 3x4 placement, a constant 1.0, the source path
-      // string (empty in every sample), and a 16-byte GUID. It appears as
-      // a normal entity-list item inside the definition that owns the
-      // image (typically a face-me/photo definition), whose own tail the
-      // ordinary definition reader then consumes. Its parsed value is
-      // never consumed downstream - it exists purely so the byte stream
-      // stays aligned.
+      // and texture, a 3x4 placement, a constant 1.0, an optional source
+      // path string (SketchUp 5+), and a 16-byte GUID (SketchUp 2014+ /
+      // ver >= 14, matching CComponentInstance and CGroup; #853).
       preamble(v.get());
       v->k = "image";
       draw(*v);
       auto q = object();
       v->def = std::get<0>(q);
       v->xf = r.f64s(12);
-      r.f64();    // constant 1.0
-      r.utf16();  // source path
-      v->guid = guid_from_windows_bytes(r.raw(16));
+      r.f64();                                                  // constant 1.0
+      if (ver >= kFirstNamedInstance || r.marker()) r.utf16();  // source path (SketchUp 5+)
+      if (legacy_instance_has_guid(ver)) v->guid = guid_from_windows_bytes(r.raw(16));
     } else if (n == "CRelationship") {
       // two object pointers (small maps: two u16 back-refs - which read
       // like the "u32" of the public notes; big maps escalate them to
@@ -1219,10 +1266,10 @@ struct Archive {
         if (pid) {
           // the mask byte says how many pid bytes follow (SketchUp 2017+ writes two or more here)
           const int mask = r.u8();
-          int n = 0;
+          int pid_bytes = 0;
           for (int bit = 0; bit < 8; ++bit)
-            if (mask & (1 << bit)) ++n;
-          r.raw(n);
+            if (mask & (1 << bit)) ++pid_bytes;
+          r.raw(pid_bytes);
         }
       }
       r.utf16();
@@ -1244,23 +1291,57 @@ struct Archive {
       // last one.
       v->dimension = std::make_shared<LegacyDimension>();
       auto& decoded = *v->dimension;
-      auto connection = [&](std::optional<Vec3>& point, std::optional<uint64_t>& ref) {
+      auto connection = [&](std::optional<Vec3>& point, std::optional<uint64_t>& ref,
+                            std::optional<LegacyDimConnection>& conn) {
         const auto block = r.raw(32);
-        if (read_u32(block, 0) == 1)
-          point = Vec3{read_f64(block, 8), read_f64(block, 16), read_f64(block, 24)};
+        const auto conn_kind = read_u32(block, 0);
+        const Vec3 params{read_f64(block, 8), read_f64(block, 16), read_f64(block, 24)};
         // The first reference to an anchored vertex can serialize it in full.
         // Keep forward references unresolved until the complete archive is read.
-        ref = entity_ref(true);
-        if (!connection_paths()) {
-          // Do not expose definition-local vertex coordinates as owner/world
-          // points until the nested instance path can also be resolved.
+        const auto target = entity_ref_full(true);
+        const auto paths = connection_paths_full();
+        if (paths.extra || !paths.second.empty()) {
           point.reset();
           ref.reset();
+          conn.reset();
+          return;
         }
+        if (conn_kind == 1) {
+          if (paths.first.empty()) {
+            point = params;
+          } else {
+            point.reset();
+          }
+          ref.reset();
+          conn.reset();
+          return;
+        }
+        if (!target) {
+          point.reset();
+          ref.reset();
+          conn.reset();
+          return;
+        }
+        LegacyDimConnection dc;
+        dc.kind = conn_kind;
+        dc.target = *target;
+        dc.params = params;
+        dc.path.reserve(paths.first.size());
+        for (std::size_t i = 0; i < paths.first.size(); ++i) {
+          if (!paths.first[i]) {
+            point.reset();
+            ref.reset();
+            conn.reset();
+            return;
+          }
+          dc.path.push_back({*paths.first[i], paths.first_new[i]});
+        }
+        if (dc.path.empty()) ref = target->slot;
+        conn = std::move(dc);
       };
       if (ver >= 6) r.raw(5);
-      connection(decoded.geometry.a, decoded.connect1);
-      connection(decoded.geometry.b, decoded.connect2);
+      connection(decoded.geometry.a, decoded.connect1, decoded.connection1);
+      connection(decoded.geometry.b, decoded.connect2, decoded.connection2);
       const auto placement = r.raw(ver >= 6 ? 72 : 68);
       const Vec3 normal{read_f64(placement, 0), read_f64(placement, 8), read_f64(placement, 16)};
       const Vec3 x{read_f64(placement, 24), read_f64(placement, 32), read_f64(placement, 40)};
@@ -1475,8 +1556,9 @@ struct Archive {
       // trusting the fixed prefix width.
       if (!(r.p + 19 <= r.d.size() && r.d[r.p + 16] == 255 && r.d[r.p + 17] == 254 &&
             r.d[r.p + 18] == 255)) {
-        for (size_t skip = 1; skip <= 4; ++skip) {
-          size_t at = r.p + skip;
+        for (int skip : {-1, 1, -2, 2, -3, 3, -4, 4}) {
+          if (skip < 0 && r.p < static_cast<size_t>(-skip)) continue;
+          size_t at = static_cast<size_t>(static_cast<std::ptrdiff_t>(r.p) + skip);
           if (at + 19 <= r.d.size() && r.d[at + 16] == 255 && r.d[at + 17] == 254 &&
               r.d[at + 18] == 255) {
             r.p = at;
@@ -1646,7 +1728,7 @@ struct Archive {
     burn_stack.push_back(0);
     inline_stack.emplace_back();
     // indexed, not held by reference: nested lists grow the stack
-    const auto depth = inline_stack.size() - 1;
+    const auto stack_depth = inline_stack.size() - 1;
 
     struct PopGuard {
       Archive* a;
@@ -1660,7 +1742,7 @@ struct Archive {
     std::vector<std::tuple<uint64_t, std::string, std::shared_ptr<V>>> v;
     while (v.size() < n) {
       auto save = r.p;
-      const auto& pending = inline_stack[depth];
+      const auto& pending = inline_stack[stack_depth];
       if (!pending.empty() && v.size() + pending.size() >= n) {
         // every item left is an instance an annotation already wrote in
         // full and the list does not list again (see below)
@@ -1679,13 +1761,33 @@ struct Archive {
       }
       try {
         auto item = object();
-        auto& listed = inline_stack[depth];
+        auto& listed = inline_stack[stack_depth];
         listed.erase(std::remove(listed.begin(), listed.end(), std::get<0>(item)), listed.end());
         v.push_back(std::move(item));
       } catch (const SkpParseError&) {
         throw;
+      } catch (const std::exception& ex) {
+        if (root) {
+          if (v.empty()) {
+            throw std::runtime_error("root entity list unreadable (declared " + std::to_string(n) +
+                                     ", read 0): " + ex.what());
+          }
+          // over-declared root counts run into the document tail - stop
+          r.p = save;
+          root_stopped_early = true;
+          break;
+        }
+        if (has_burn_credit) {
+          r.p = save;
+          break;
+        }
+        throw;
       } catch (...) {
         if (root) {
+          if (v.empty()) {
+            throw std::runtime_error("root entity list unreadable (declared " + std::to_string(n) +
+                                     ", read 0)");
+          }
           // over-declared root counts run into the document tail - stop
           r.p = save;
           root_stopped_early = true;
@@ -1709,7 +1811,7 @@ struct Archive {
     // auditorium: of five instances written in a definition's labels, three
     // were listed again, two not). Keep the ones never listed, as the list's
     // own entities.
-    for (auto slot : inline_stack[depth]) {
+    for (auto slot : inline_stack[stack_depth]) {
       if (v.size() >= n) break;
       const auto& e = slots.at(slot);
       v.emplace_back(slot, e.name, e.v);
@@ -1789,6 +1891,12 @@ uint64_t bootstrap_two_materials(const ByteBuffer& data, int ver, size_t mat_hdr
   boot.r.p = mat_hdr;
   boot.object("CMaterial");
   auto tag = read_u16(data, boot.r.p);
+  if (tag == 0x7fff) {
+    boot.r.u16();
+    auto big = boot.r.u32();
+    if (!(big & 0x80000000u)) throw std::runtime_error("cannot bootstrap the slot base");
+    return big & 0x7fffffffu;
+  }
   if (tag == 0xffff || !(tag & 0x8000)) throw std::runtime_error("cannot bootstrap the slot base");
   return tag & 0x7fff;
 }
@@ -1877,8 +1985,9 @@ WalkResult walk_with_bases(const ByteBuffer& data, int ver, size_t start, uint32
   throw std::runtime_error("no viable slot base candidate");
 }
 
-// True when the bytes at `at` begin a CComponentDefinition record: its
-// first-use class declaration, or a class-ref to its known slot.
+// True when the bytes at `at` begin a CComponentDefinition entry: its
+// first-use class declaration, a class-ref to its known slot, or an object
+// back-reference to a CComponentDefinition already in the store map.
 bool definition_starts_at(Archive& ar, size_t at) { return ar.definition_starts_at(at); }
 
 // The walk proper, on a caller-owned archive so walk_model can report how far
@@ -1912,13 +2021,20 @@ WalkResult walk_model_on(Archive& ar, const ByteBuffer& data, int ver, size_t st
       ar.r.p += 2;
       continue;
     }
-    if (tag != 0xffff && !(tag & 0x8000)) break;
+    if (tag != 0xffff && !(tag & 0x8000)) {
+      if (!(tag == 0x7fff && ar.r.p + 6 <= data.size() &&
+            (read_u32(data, ar.r.p + 2) & 0x80000000u) != 0)) {
+        break;
+      }
+    }
     auto q = ar.object("CLayer");
     if (!std::get<2>(q)) continue;
     layers.push_back({std::get<0>(q), std::get<2>(q)});
   }
   // trailing separators (and any layer records past the declared count)
   ar.collect_trailing_layers(nullptr, &layers);
+  ar.layer_slots.clear();
+  for (const auto& l : layers) ar.layer_slots.insert(l.first);
   auto anchor = ar.object();
   if (std::get<1>(anchor) != "CLayer") throw std::runtime_error("definition anchor is not a layer");
   auto dc = ar.r.u32();
@@ -1946,7 +2062,14 @@ WalkResult walk_model_on(Archive& ar, const ByteBuffer& data, int ver, size_t st
     }
   }
   if (dc > 1000000) throw std::runtime_error("invalid definition count");
-  while (dc--) ar.object("CComponentDefinition");
+  // Older SketchUp files (e.g. v7) can write a definition count that is
+  // higher than the definitions that actually follow, jumping straight to
+  // the root entity count (#853). Stop once the cursor no longer points at
+  // a CComponentDefinition record so the root count is not misread.
+  while (dc--) {
+    if (!definition_starts_at(ar, ar.r.p)) break;
+    ar.object("CComponentDefinition");
+  }
   auto cs = ar.class_slot.find("CComponentDefinition");
   while (ar.r.p + 2 <= data.size()) {
     auto t = read_u16(data, ar.r.p);
@@ -1982,13 +2105,13 @@ void merge_ordered_attribute_dict(OrderedAttributeDictList& dst, const std::stri
                                   const std::vector<OrderedAttributeEntry>& entries) {
   for (auto& existing : dst) {
     if (existing.name == dict_name) {
-      for (const auto& [k, val] : entries) {
+      for (const auto& entry : entries) {
         auto it = std::find_if(existing.entries.begin(), existing.entries.end(),
-                               [&](const auto& e) { return e.first == k; });
+                               [&](const auto& e) { return e.first == entry.first; });
         if (it != existing.entries.end()) {
-          it->second = val;
+          it->second = entry.second;
         } else {
-          existing.entries.emplace_back(k, val);
+          existing.entries.emplace_back(entry.first, entry.second);
         }
       }
       return;
@@ -2064,15 +2187,12 @@ void add_edge(GeometryBuilder& b, uint64_t s, const V& e,
 // the VFF path's dynamic-properties extraction does for D007/DC05 TLV
 // data.
 
-std::optional<Vec3> resolve_legacy_face_anchor(const LegacyFaceAnchor& anchor,
-                                               const std::unordered_map<uint64_t, Entry>& slots) {
-  const double c0 = anchor.params[0];
-  const double c1 = anchor.params[1];
-  const double c2 = anchor.params[2];
+std::optional<Vec3> face_anchor_local_point(const V& fval, const Vec3& params,
+                                            const std::unordered_map<uint64_t, Entry>& slots) {
+  const double c0 = params[0];
+  const double c1 = params[1];
+  const double c2 = params[2];
   if (!std::isfinite(c0) || !std::isfinite(c1) || !std::isfinite(c2)) return std::nullopt;
-  const auto fit = slots.find(anchor.face);
-  if (fit == slots.end() || !fit->second.v || fit->second.v->k != "face") return std::nullopt;
-  const auto& fval = *fit->second.v;
   if (fval.plane.size() < 3 || fval.loops.empty() || !fval.loops[0] ||
       fval.loops[0]->uses.size() < 3) {
     return std::nullopt;
@@ -2147,6 +2267,16 @@ std::optional<Vec3> resolve_legacy_face_anchor(const LegacyFaceAnchor& anchor,
   Vec3 pt{p0x + su * uhx + sv * vhx + c2 * nhx, p0y + su * uhy + sv * vhy + c2 * nhy,
           p0z + su * uhz + sv * vhz + c2 * nhz};
   if (!std::isfinite(pt[0]) || !std::isfinite(pt[1]) || !std::isfinite(pt[2])) return std::nullopt;
+  return pt;
+}
+
+std::optional<Vec3> resolve_legacy_face_anchor(const LegacyFaceAnchor& anchor,
+                                               const std::unordered_map<uint64_t, Entry>& slots) {
+  const auto fit = slots.find(anchor.face);
+  if (fit == slots.end() || !fit->second.v || fit->second.v->k != "face") return std::nullopt;
+  auto maybe_pt = face_anchor_local_point(*fit->second.v, anchor.params, slots);
+  if (!maybe_pt) return std::nullopt;
+  Vec3 pt = *maybe_pt;
   for (auto it = anchor.path.rbegin(); it != anchor.path.rend(); ++it) {
     const auto iit = slots.find(*it);
     if (iit == slots.end() || !iit->second.v || iit->second.v->k != "instance" ||
@@ -2159,6 +2289,69 @@ std::optional<Vec3> resolve_legacy_face_anchor(const LegacyFaceAnchor& anchor,
     }
   }
   return pt;
+}
+
+std::optional<Vec3> resolve_dimension_endpoint(const LegacyDimConnection& conn, const Archive& ar) {
+  const auto find = [&](std::optional<uint64_t> slot, const char* kind) -> const V* {
+    if (!slot) return nullptr;
+    const auto it = ar.slots.find(*slot);
+    if (it == ar.slots.end() || it->second.cls || !it->second.v || it->second.v->k != kind)
+      return nullptr;
+    return it->second.v.get();
+  };
+  const auto target_slot = conn.target.walker ? std::optional<uint64_t>(conn.target.slot)
+                                              : ar.translate_ref(conn.target.slot);
+  if (!target_slot) return std::nullopt;
+  const auto tit = ar.slots.find(*target_slot);
+  if (tit == ar.slots.end() || tit->second.cls || !tit->second.v) return std::nullopt;
+  const V& target = *tit->second.v;
+
+  std::optional<Vec3> local;
+  if (conn.kind == 2) {
+    if (target.k == "vertex") local = target.xyz;
+  } else if (conn.kind == 3) {
+    if (target.k == "constructionpoint") local = target.xyz;
+  } else if (conn.kind == 4 || conn.kind == 5) {
+    if (target.k == "edge") {
+      const V* v1 = find(target.v1, "vertex");
+      const V* v2 = find(target.v2, "vertex");
+      const double t = conn.kind == 4 ? 0.5 : conn.params[0];
+      if (v1 && v2 && std::isfinite(t)) {
+        local = Vec3{
+            v1->xyz[0] + t * (v2->xyz[0] - v1->xyz[0]),
+            v1->xyz[1] + t * (v2->xyz[1] - v1->xyz[1]),
+            v1->xyz[2] + t * (v2->xyz[2] - v1->xyz[2]),
+        };
+      }
+    }
+  } else if (conn.kind == 6) {
+    if (target.k == "constructionline" && std::isfinite(conn.params[0])) {
+      const double t = conn.params[0];
+      local = Vec3{
+          target.xyz[0] + t * target.direction[0],
+          target.xyz[1] + t * target.direction[1],
+          target.xyz[2] + t * target.direction[2],
+      };
+    }
+  } else if (conn.kind == 7) {
+    if (target.k == "face") local = face_anchor_local_point(target, conn.params, ar.slots);
+  }
+  if (!local) return std::nullopt;
+  Vec3 point = *local;
+  if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
+    return std::nullopt;
+  }
+  for (auto entry = conn.path.rbegin(); entry != conn.path.rend(); ++entry) {
+    const V* instance =
+        find(entry->walker ? std::optional<uint64_t>(entry->slot) : ar.translate_ref(entry->slot),
+             "instance");
+    if (!instance || instance->xf.size() < 12) return std::nullopt;
+    point = transform_point(instance->xf, point);
+    if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
+      return std::nullopt;
+    }
+  }
+  return point;
 }
 
 // The point of the vertex a classic text label is attached to, in the space of
@@ -2246,10 +2439,13 @@ void fill(GeometryBuilder& b,
             }
             f.uv_projected = ev->front_projected;
             f.uv_projected_back = ev->back_projected;
+            // SketchUp (and our 2021+ reader) uses the first
+            // CFaceTextureCoords record when a face carries more than one.
+            break;
           }
         }
       }
-      b.faces[s] = std::move(f);
+      b.add_face(s, std::move(f));
     } else if (v->k == "instance") {
       RawInstance i;
       if (v->native_pid) i.id = v->native_pid;
@@ -2317,14 +2513,21 @@ void fill(GeometryBuilder& b,
       b.texts.push_back(std::move(te));
     } else if (v->k == "dimension") {
       Dimension dim = v->dimension->geometry;
-      const auto resolve = [&](std::optional<Vec3>& point, const std::optional<uint64_t>& ref) {
-        if (point || !ref) return;
+      const auto resolve = [&](std::optional<Vec3>& point,
+                               const std::optional<LegacyDimConnection>& conn,
+                               const std::optional<uint64_t>& ref) {
+        if (point) return;
+        if (conn) {
+          point = resolve_dimension_endpoint(*conn, ar);
+          return;
+        }
+        if (!ref) return;
         const auto it = slots.find(*ref);
         if (it != slots.end() && it->second.v && it->second.v->k == "vertex")
           point = it->second.v->xyz;
       };
-      resolve(dim.a, v->dimension->connect1);
-      resolve(dim.b, v->dimension->connect2);
+      resolve(dim.a, v->dimension->connection1, v->dimension->connect1);
+      resolve(dim.b, v->dimension->connection2, v->dimension->connect2);
       if (v->layer) dim.layer = std::to_string(v->layer);
       if (v->mat) dim.material_id = v->mat;
       dim.text = v->text;
@@ -2365,7 +2568,7 @@ void fill(GeometryBuilder& b,
 // legacy._scan_pages exactly.
 constexpr uint32_t kPageAllowedFlags[] = {0xc00, 0xc20};
 constexpr uint32_t kPageHiddenLayersBit = 0x20;
-constexpr uint32_t kPageKnownFlags = 0x1FF;
+constexpr uint32_t kPageKnownFlags = 0x3FF;
 
 bool is_allowed_page_flags(uint32_t flags) {
   for (auto f : kPageAllowedFlags)
@@ -2428,7 +2631,7 @@ void read_camera_body(R& r, int ver) {
   r.raw(137);
   r.u16();
   r.utf16();
-  r.raw(ver >= 6 ? 33 : 10);
+  r.raw(ver >= 6 ? 33 : 8);
 }
 
 void read_dib_body(R& r) {
@@ -2590,9 +2793,10 @@ std::vector<RawPage> scan_pages_for_layers(const ByteBuffer& data, std::size_t s
 // follow from counting the declarations and objects in the list. That is how the selected-scene
 // ref is matched to its scene.
 //
-// A record this reader can't fully read, or flags outside 0x1FF, make read_page_list give up (it
-// returns nullopt) and parse_legacy falls back to scan_pages_for_layers, which finds scene names
-// and hidden layers only - the same order as Python.
+// Bit 0x200 (SUSceneSetUseEnvironment, added in SketchUp 2025) adds no section in classic
+// CViewPage records (#836). A record this reader can't fully read, or flags outside 0x3FF, make
+// read_page_list give up (it returns nullopt) and parse_legacy falls back to scan_pages_for_layers,
+// which finds scene names and hidden layers only - the same order as Python.
 namespace {
 
 constexpr size_t kPageAxesLen = 108;
@@ -2896,7 +3100,8 @@ std::optional<std::vector<RawPage>> read_page_list(const ByteBuffer& data, Archi
         std::vector<EntityId> pids;
         for (auto id : page.hidden_entity_ids) {
           std::optional<uint64_t> walker = id;
-          if (!ar.burns.empty() && id >= ar.burns[0].first) walker = ar.translate_ref(id);
+          if (!ar.burns.empty() && id >= 0 && static_cast<uint64_t>(id) >= ar.burns[0].first)
+            walker = ar.translate_ref(static_cast<uint64_t>(id));
           if (!walker) continue;
           auto it = ar.slots.find(*walker);
           if (it == ar.slots.end() || it->second.cls || !it->second.v) continue;

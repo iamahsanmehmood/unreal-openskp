@@ -4,7 +4,6 @@
 #include <cstring>
 #include <functional>
 #include <limits>
-#include <regex>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -17,22 +16,6 @@
 
 namespace openskp {
 namespace {
-
-// Matches SketchUp's own auto-generated placeholder definition names
-// ("Group#1", "Component#12"), which carry no more meaning than the
-// internal index they'd otherwise fall back to - mirrors Python's
-// _is_generic_definition_name() exactly (same pattern, same purpose).
-bool is_generic_definition_name(const std::string& name) {
-  static const std::regex kPattern(R"(^(?:Group|Component)\d*#\d+$)");
-  return std::regex_match(name, kPattern);
-}
-
-// Same exclusions as scene.cpp / scene.py: dynamic_attributes is already
-// on `properties`, and SU_InstanceSet is SketchUp's Owner/Status
-// boilerplate. The model keeps both dictionaries unfiltered.
-bool omitted_from_scene(const std::string& dict_name) {
-  return dict_name == "dynamic_attributes" || dict_name == "SU_InstanceSet";
-}
 
 constexpr double kInchesToMm = 25.4;
 constexpr double kInchesToM = 0.0254;
@@ -98,6 +81,10 @@ std::array<double, 16> mul4(const std::array<double, 16>& a, const std::array<do
   return out;
 }
 
+std::array<double, 16> translation4(const std::array<double, 3>& t) {
+  return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1};
+}
+
 struct ByteContentKeyer {
   std::unordered_map<const ByteBuffer*, std::size_t> by_ptr;
   std::unordered_map<std::uint64_t, std::vector<std::size_t>> buckets;
@@ -138,15 +125,16 @@ std::string resource_key(std::optional<EntityId> defid, const FaceColorKey& colo
                          ByteContentKeyer& byte_keyer) {
   std::string key = defid ? std::to_string(*defid) : "ROOT";
   key += '|';
-  key += std::to_string(color[0]) + ',' + std::to_string(color[1]) + ',' +
-         std::to_string(color[2]) + ',' + std::to_string(color[3]);
+  key += std::to_string(color[0]) + ',' + std::to_string(color[1]) + ',' + std::to_string(color[2]);
   if (back_color != color) {
     key += '/' + std::to_string(back_color[0]) + ',' + std::to_string(back_color[1]) + ',' +
-           std::to_string(back_color[2]) + ',' + std::to_string(back_color[3]);
+           std::to_string(back_color[2]);
   }
   if (inherited_material) {
     key += '|';
     key += inherited_material->name;
+    key += '|';
+    key += std::to_string(double_bits(material_transparency(inherited_material)));
     key += inherited_material->colorized ? ":1:" : ":0:";
     key += std::to_string(inherited_material->colorize_type);
     key += ':';
@@ -201,7 +189,7 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
     GltfMaterial gm;
     gm.name = key.material_name;
     gm.pbr_metallic_roughness.base_color_factor = {key.color[0] / 255., key.color[1] / 255.,
-                                                   key.color[2] / 255., key.color[3] / 255.};
+                                                   key.color[2] / 255., key.transparency};
     gm.pbr_metallic_roughness.base_color_texture = key.texture_index;
     gm.double_sided = key.double_sided;
     gm.colorized = key.colorized && key.texture_index.has_value();
@@ -213,6 +201,7 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
   };
 
   std::map<std::string, std::size_t> resource_index_by_key;
+  std::unordered_map<std::string, std::array<double, 3>> resource_origin_by_id;
   ByteContentKeyer byte_keyer;
 
   // Identity of a mesh resource: (definition, effective fallback color,
@@ -323,6 +312,30 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
                                 FaceGroupContext{texture_index_for, fallback, fallback_back,
                                                  inherited_material, use_face_tag_colors, o});
 
+    double r_min_x = std::numeric_limits<double>::infinity();
+    double r_min_y = std::numeric_limits<double>::infinity();
+    double r_min_z = std::numeric_limits<double>::infinity();
+    double r_max_x = -std::numeric_limits<double>::infinity();
+    double r_max_y = -std::numeric_limits<double>::infinity();
+    double r_max_z = -std::numeric_limits<double>::infinity();
+    for (auto& kv : groups) {
+      auto& g = kv.second;
+      if (g.tris.empty()) continue;
+      for (const auto& v : g.verts) {
+        const double lx = v[0] * kInchesToM;
+        const double ly = v[2] * kInchesToM;
+        const double lz = -v[1] * kInchesToM;
+        if (lx < r_min_x) r_min_x = lx;
+        if (lx > r_max_x) r_max_x = lx;
+        if (ly < r_min_y) r_min_y = ly;
+        if (ly > r_max_y) r_max_y = ly;
+        if (lz < r_min_z) r_min_z = lz;
+        if (lz > r_max_z) r_max_z = lz;
+      }
+    }
+    const auto resource_origin =
+        compute_mesh_origin_from_bounds(r_min_x, r_max_x, r_min_y, r_max_y, r_min_z, r_max_z);
+
     std::vector<LocalPrimitive> primitives;
     for (auto& kv : groups) {
       auto& g = kv.second;
@@ -337,11 +350,11 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
         const auto i = m.second;
         const auto& v = g.verts[i];
         // Local space, so no instance matrix is applied - only the
-        // inches->metres scale and SketchUp Z-up -> glTF Y-up axis swap,
-        // the same fixed conventions the baked path applies.
-        prim.positions[i * 3] = float(v[0] * kInchesToM);
-        prim.positions[i * 3 + 1] = float(v[2] * kInchesToM);
-        prim.positions[i * 3 + 2] = float(-v[1] * kInchesToM);
+        // inches->metres scale, SketchUp Z-up -> glTF Y-up axis swap, and the
+        // definition's per-mesh origin shift when far from the local origin.
+        prim.positions[i * 3] = static_cast<float>(v[0] * kInchesToM - resource_origin[0]);
+        prim.positions[i * 3 + 1] = static_cast<float>(v[2] * kInchesToM - resource_origin[1]);
+        prim.positions[i * 3 + 2] = static_cast<float>(-v[1] * kInchesToM - resource_origin[2]);
         prim.uvs[i * 2] = g.uvs[i][0];
         prim.uvs[i * 2 + 1] = g.uvs[i][1];
 
@@ -382,9 +395,11 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
     resource.definition_name = defname;
     resource.variant_key = key;
     resource.primitives = std::move(primitives);
+    resource.origin = resource_origin;
     const auto index = scene.mesh_resources.size();
     resource_index_by_key.emplace(key, index);
     const auto id = resource.id;
+    resource_origin_by_id.emplace(id, resource_origin);
     scene.mesh_resources.push_back(std::move(resource));
     return id;
   };
@@ -397,7 +412,7 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
                                            const std::vector<double>&, const std::string&,
                                            const std::shared_ptr<RawMaterial>&)>
       walk;
-  walk = [&](const GeometryBuilder& builder, std::optional<EntityId> defid,
+  walk = [&](const GeometryBuilder& builder, std::optional<EntityId> /*defid*/,
              const std::vector<double>& current_matrix, const std::string& parent_layer,
              const std::shared_ptr<RawMaterial>& inherited_material) {
     std::vector<InstancedNode> nodes;
@@ -483,16 +498,40 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
         if (d != p.definitions.end()) {
           active.insert(*i.ref_idx);
           node.definition_name = d->second.name;
-          node.mesh_resource_id = mesh_resource_for_builder(d->second.builder, d->second.name,
-                                                            *i.ref_idx, inst_material, l_name);
           node.children = walk(d->second.builder, *i.ref_idx, new_matrix, l_name, inst_material);
           if (l_name == "Layer0" && node.children.empty()) {
             const auto& child_summary = get_face_layer_summary(*i.ref_idx, d->second.builder);
             if (child_summary.uniform_layer) node.layer = *child_summary.uniform_layer;
           }
+          // After the children (post-order), matching Python's
+          // instanced_scene.py so mesh_resources, gltf_materials and
+          // curve_resources register in identical order across ports.
+          node.mesh_resource_id = mesh_resource_for_builder(d->second.builder, d->second.name,
+                                                            *i.ref_idx, inst_material, l_name);
           node.curve_resource_id =
               curve_resource_for_builder(d->second.builder, d->second.name, *i.ref_idx, l_name);
           active.erase(*i.ref_idx);
+        }
+      }
+
+      if (node.mesh_resource_id) {
+        auto origin_it = resource_origin_by_id.find(*node.mesh_resource_id);
+        if (origin_it != resource_origin_by_id.end()) {
+          node.mesh_origin = origin_it->second;
+        }
+        if (is_non_zero_origin(node.mesh_origin)) {
+          // The resource's positions are relative to mesh_origin, so the node
+          // translates by it before its own placement transform. Children
+          // inherit node.matrix, so undo that shift on each direct child first
+          // so nested components stay in place (openskp#903).
+          node.matrix = mul4(node.matrix, translation4(node.mesh_origin));
+          if (!node.children.empty()) {
+            const auto undo =
+                translation4({-node.mesh_origin[0], -node.mesh_origin[1], -node.mesh_origin[2]});
+            for (auto& child : node.children) {
+              child.matrix = mul4(undo, child.matrix);
+            }
+          }
         }
       }
 
@@ -518,14 +557,34 @@ InstancedScene build_instanced_scene_raw(RawParsed&& p, const ParseOptions& o) {
   scene.unread_root_entities = p.unread_root_entities;
   scene.pages = build_pages(p);
 
+  std::array<double, 3> root_mesh_origin{0.0, 0.0, 0.0};
+  if (root_mesh_resource_id) {
+    auto origin_it = resource_origin_by_id.find(*root_mesh_resource_id);
+    if (origin_it != resource_origin_by_id.end()) {
+      root_mesh_origin = origin_it->second;
+    }
+  }
+  auto root_matrix = kIdentityGltf;
+  if (is_non_zero_origin(root_mesh_origin)) {
+    root_matrix = translation4(root_mesh_origin);
+    if (!root_children.empty()) {
+      const auto undo =
+          translation4({-root_mesh_origin[0], -root_mesh_origin[1], -root_mesh_origin[2]});
+      for (auto& child : root_children) {
+        child.matrix = mul4(undo, child.matrix);
+      }
+    }
+  }
+
   scene.scene_hierarchy = InstancedNode{};
   scene.scene_hierarchy.name = "ROOT";
   scene.scene_hierarchy.definition_name = "ROOT_MODEL";
   scene.scene_hierarchy.layer = "Layer0";
-  scene.scene_hierarchy.matrix = kIdentityGltf;
+  scene.scene_hierarchy.matrix = root_matrix;
   scene.scene_hierarchy.hidden = false;
   scene.scene_hierarchy.mesh_resource_id = root_mesh_resource_id;
   scene.scene_hierarchy.curve_resource_id = root_curve_resource_id;
+  scene.scene_hierarchy.mesh_origin = root_mesh_origin;
   scene.scene_hierarchy.children = std::move(root_children);
 
   // Bounds of the scene AS PLACED: walk the tree, transform each

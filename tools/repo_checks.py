@@ -2,7 +2,7 @@
 
     python tools/repo_checks.py files
     python tools/repo_checks.py includes
-    python tools/repo_checks.py expected        (needs: pip install openskp==1.8.0)
+    python tools/repo_checks.py expected        (needs: pip install openskp==1.10.0)
     python tools/repo_checks.py report pr_body.md
 
 files     no engine files, build output, large binaries, or local paths in .uasset files
@@ -113,7 +113,7 @@ def _repo_include_roots(root: Path) -> list[Path]:
         root / "OpenSKP" / "Source" / "ThirdParty" / "openskp" / "include",
         root / "OpenSKP" / "Source" / "ThirdParty" / "openskp" / "src",
         root / "OpenSKP" / "Source" / "ThirdParty" / "miniz",
-        root / "OpenSKP" / "Source" / "ThirdParty" / "stb",
+        root / "OpenSKP" / "Source" / "ThirdParty" / "openskp" / "third_party" / "stb",
         root / "core-tests",
         root / "core-tests" / "third_party",
     ]

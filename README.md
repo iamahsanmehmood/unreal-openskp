@@ -19,7 +19,7 @@ This plugin reads the `.skp` file itself, inside the Unreal Editor.
 ## Install and import
 
 1. Copy the [`OpenSKP`](OpenSKP/) folder into your Unreal Engine 5.8 project's `Plugins/` folder (`<YourProject>/Plugins/OpenSKP/OpenSKP.uplugin`).
-2. Open your project in Unreal Engine 5.8 (accepting the prompt to build `OpenSKP` if it is not compiled yet) and confirm **Edit → Plugins → Importers → OpenSKP** is enabled.
+2. Open your project in Unreal Engine 5.8, enable **OpenSKP** in **Edit → Plugins → Importers**, click **Restart Now**, and accept the prompt to build `OpenSKP` when Unreal restarts.
 3. Import a `.skp` file (SketchUp 3 through SketchUp 2027) in either of two ways:
    - **File → Import Into Level…** creates the meshes, materials, and textures under `<ChosenFolder>/<FileName>/` and places the full SketchUp actor hierarchy in the open level under one root actor named after the file.
    - **Drag a `.skp` file into the Content Browser** (or click **Add / Import** there) to create the shared Static Meshes, Material Instances, and Textures only, without placing actors in the open level.

@@ -11,6 +11,7 @@
 
 namespace openskp {
 namespace {
+namespace face_groups_detail {
 
 std::pair<double, double> tile_size(const std::shared_ptr<RawMaterial>& material) {
   double w = 1.0, h = 1.0;
@@ -72,6 +73,11 @@ std::pair<double, double> compute_face_uv(const Vec3& p, const Vec3& xr, const V
   return {(u / q) / tile_w, (v / q) / tile_h};
 }
 
+std::int64_t quantize_normal(double c) noexcept {
+  return (std::isfinite(c) && std::abs(c) <= 1e12) ? static_cast<std::int64_t>(std::llrint(c * 1e6))
+                                                   : 0;
+}
+
 std::vector<EntityId> loop_vertices(const std::vector<CoEdge>& loop, const GeometryBuilder& b) {
   std::vector<EntityId> v;
   for (auto& c : loop) {
@@ -84,6 +90,7 @@ std::vector<EntityId> loop_vertices(const std::vector<CoEdge>& loop, const Geome
   return v;
 }
 
+}  // namespace face_groups_detail
 }  // namespace
 
 std::shared_ptr<RawMaterial> find_material(const RawParsed& parsed, std::optional<EntityId> id) {
@@ -99,6 +106,11 @@ std::shared_ptr<RawMaterial> find_material(const RawParsed& parsed, std::optiona
 
 std::optional<FaceColorKey> material_color(const std::shared_ptr<RawMaterial>& material) {
   if (!material) return {};
+  return FaceColorKey{material->r, material->g, material->b};
+}
+
+double material_transparency(const std::shared_ptr<RawMaterial>& material) {
+  if (!material) return 1.0;
   // Two independent SketchUp mechanisms can reduce a material's opacity:
   // the plain RGBA color record's alpha byte (material->a), and the newer
   // XML material definition's own trans/useTrans attribute (already
@@ -106,16 +118,17 @@ std::optional<FaceColorKey> material_color(const std::shared_ptr<RawMaterial>& m
   // populates one of the two, but multiplying both is safe either way: the
   // untouched one defaults to fully-opaque (255 or 1.0), so it never
   // silently darkens a material that only used the other mechanism.
-  const double combined =
-      (std::clamp(material->a, 0, 255) / 255.0) * std::clamp(material->transparency, 0.0, 1.0);
-  return FaceColorKey{material->r, material->g, material->b,
-                      static_cast<int>(std::lround(combined * 255.0))};
+  const double color_alpha = std::clamp(material->a, 0, 255) / 255.0;
+  const double mat_trans =
+      std::isfinite(material->transparency) ? std::clamp(material->transparency, 0.0, 1.0) : 1.0;
+  const double combined = color_alpha * mat_trans;
+  return combined == 0.0 ? 0.0 : combined;
 }
 
 FaceColorKey default_color(const RawParsed& parsed, const std::string& layer) {
   auto found = parsed.layer_colors.find(layer);
   auto color = found == parsed.layer_colors.end() ? Color3{136, 136, 136} : found->second;
-  return {color[0], color[1], color[2], 255};
+  return {color[0], color[1], color[2]};
 }
 
 std::optional<std::string> face_layer_name(const RawParsed& parsed, const RawFace& f,
@@ -168,8 +181,8 @@ std::optional<std::pair<FaceColorKey, FaceColorKey>> unpainted_style_colors(
   }
   if (unpainted_faces != "style" || !parsed.face_colors) return std::nullopt;
   const auto& [front, back] = *parsed.face_colors;
-  return std::pair<FaceColorKey, FaceColorKey>{{front[0], front[1], front[2], 255},
-                                               {back[0], back[1], back[2], 255}};
+  return std::pair<FaceColorKey, FaceColorKey>{{front[0], front[1], front[2]},
+                                               {back[0], back[1], back[2]}};
 }
 
 // Identifies an image's MIME type from its magic bytes. Returns nullopt
@@ -361,9 +374,11 @@ FilteredGltfTextures filter_gltf_textures(
   return out;
 }
 
-std::map<GroupKey, Group> build_local_face_groups(const RawParsed& parsed, const GeometryBuilder& b,
-                                                  const FaceGroupContext& ctx) {
-  std::map<GroupKey, Group> groups;
+std::vector<std::pair<GroupKey, Group>> build_local_face_groups(const RawParsed& parsed,
+                                                                const GeometryBuilder& b,
+                                                                const FaceGroupContext& ctx) {
+  std::vector<std::pair<GroupKey, Group>> groups;
+  std::map<GroupKey, std::size_t> group_index;
   const auto fallback_back = ctx.fallback_back_color.value_or(ctx.fallback_color);
 
   // Built once per definition, not per face: rebuilding it inside the loop
@@ -371,8 +386,19 @@ std::map<GroupKey, Group> build_local_face_groups(const RawParsed& parsed, const
   std::map<EntityId, Vertex> vv;
   for (auto& x : b.vertices) vv[x.first] = {x.first, x.second[0], x.second[1], x.second[2]};
 
-  for (auto& fv : b.faces) {
-    auto& f = fv.second;
+  std::vector<const RawFace*> ordered_faces;
+  ordered_faces.reserve(b.faces.size());
+  if (!b.face_order.empty()) {
+    for (const auto fid : b.face_order) {
+      auto it = b.faces.find(fid);
+      if (it != b.faces.end()) ordered_faces.push_back(&it->second);
+    }
+  } else {
+    for (const auto& fv : b.faces) ordered_faces.push_back(&fv.second);
+  }
+
+  for (const RawFace* fp : ordered_faces) {
+    const auto& f = *fp;
     if (!ctx.options.include_hidden && f.hidden) continue;
     auto front_mat = find_material(parsed, f.material_id);
     if (!front_mat) front_mat = ctx.fallback_material;
@@ -390,7 +416,7 @@ std::map<GroupKey, Group> build_local_face_groups(const RawParsed& parsed, const
 
     std::vector<std::vector<EntityId>> loops;
     for (auto& l : f.loops) {
-      auto x = loop_vertices(l, b);
+      auto x = face_groups_detail::loop_vertices(l, b);
       if (!x.empty()) loops.push_back(std::move(x));
     }
     if (loops.empty()) continue;
@@ -399,21 +425,31 @@ std::map<GroupKey, Group> build_local_face_groups(const RawParsed& parsed, const
 
     // Not a structured binding: those can't be captured by the nested
     // add_side lambda below in C++17 (only from C++20 onward).
-    const auto uv_basis = face_uv_basis(f.normal);
+    const auto uv_basis = face_groups_detail::face_uv_basis(f.normal);
     const Vec3& xr = uv_basis.first;
     const Vec3& yr = uv_basis.second;
     const auto add_side = [&](const GroupKey& key, bool reverse,
                               const std::optional<std::array<double, 9>>& uv_transform,
                               double tile_w, double tile_h) {
-      auto& group = groups[key];
+      auto gi = group_index.find(key);
+      if (gi == group_index.end()) {
+        gi = group_index.emplace(key, groups.size()).first;
+        groups.emplace_back(key, Group{});
+      }
+      auto& group = groups[gi->second].second;
+      const Vec3 side_normal = reverse ? Vec3{-f.normal[0], -f.normal[1], -f.normal[2]} : f.normal;
+      const std::int64_t nx = face_groups_detail::quantize_normal(side_normal[0]);
+      const std::int64_t ny = face_groups_detail::quantize_normal(side_normal[1]);
+      const std::int64_t nz = face_groups_detail::quantize_normal(side_normal[2]);
       for (auto triangle : triangles) {
         if (reverse) std::swap(triangle[1], triangle[2]);
         std::array<size_t, 3> indices{};
         for (int vertex = 0; vertex < 3; ++vertex) {
           auto id = triangle[vertex];
           const auto& pos = b.vertices.at(id);
-          const auto [u, v] = compute_face_uv(pos, xr, yr, uv_transform, tile_w, tile_h);
-          const FaceVKey vkey{id, u, v};
+          const auto [u, v] =
+              face_groups_detail::compute_face_uv(pos, xr, yr, uv_transform, tile_w, tile_h);
+          const FaceVKey vkey{id, u, v, nx, ny, nz};
           auto it = group.map.find(vkey);
           if (it == group.map.end()) {
             it = group.map.emplace(vkey, group.verts.size()).first;
@@ -422,8 +458,7 @@ std::map<GroupKey, Group> build_local_face_groups(const RawParsed& parsed, const
           }
           indices[vertex] = it->second;
           auto& normal = group.normals[vkey];
-          for (int axis = 0; axis < 3; ++axis)
-            normal[axis] += reverse ? -f.normal[axis] : f.normal[axis];
+          for (int axis = 0; axis < 3; ++axis) normal[axis] += side_normal[axis];
         }
         if (reverse) {
           group.back_tris.push_back(static_cast<std::uint32_t>(group.tris.size()));
@@ -444,27 +479,27 @@ std::map<GroupKey, Group> build_local_face_groups(const RawParsed& parsed, const
       return Color3{ac[0], ac[1], ac[2]};
     };
     if (same_side) {
-      const auto [tw, th] = tile_size(front_mat);
+      const auto [tw, th] = face_groups_detail::tile_size(front_mat);
       const auto tex = ctx.texture_index_for(front_mat);
       const bool col = front_mat && tex.has_value() && front_mat->colorized;
       const int ctype = col ? front_mat->colorize_type : 0;
-      add_side({front, true, tex, false, col, ctype, front_mat ? front_mat->name : std::string{},
-                avg_rgb_for(front_mat, col)},
+      add_side({front, material_transparency(front_mat), true, tex, false, col, ctype,
+                front_mat ? front_mat->name : std::string{}, avg_rgb_for(front_mat, col)},
                false, front_uv, tw, th);
     } else {
-      const auto [ftw, fth] = tile_size(front_mat);
+      const auto [ftw, fth] = face_groups_detail::tile_size(front_mat);
       const auto ftex = ctx.texture_index_for(front_mat);
       const bool fcol = front_mat && ftex.has_value() && front_mat->colorized;
       const int fctype = fcol ? front_mat->colorize_type : 0;
-      add_side({front, false, ftex, false, fcol, fctype,
+      add_side({front, material_transparency(front_mat), false, ftex, false, fcol, fctype,
                 front_mat ? front_mat->name : std::string{}, avg_rgb_for(front_mat, fcol)},
                false, front_uv, ftw, fth);
-      const auto [btw, bth] = tile_size(back_mat);
+      const auto [btw, bth] = face_groups_detail::tile_size(back_mat);
       const auto btex = ctx.texture_index_for(back_mat);
       const bool bcol = back_mat && btex.has_value() && back_mat->colorized;
       const int bctype = bcol ? back_mat->colorize_type : 0;
-      add_side({back, false, btex, !front_mat && !back_mat, bcol, bctype,
-                back_mat ? back_mat->name : std::string{}, avg_rgb_for(back_mat, bcol)},
+      add_side({back, material_transparency(back_mat), false, btex, !front_mat && !back_mat, bcol,
+                bctype, back_mat ? back_mat->name : std::string{}, avg_rgb_for(back_mat, bcol)},
                true, back_uv, btw, bth);
     }
   }

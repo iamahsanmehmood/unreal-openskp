@@ -48,7 +48,7 @@ Export to `.skp`. Import while the game runs. Scenes as cameras. Loose edges and
 
 ```
 .skp file
-   |  OpenSKP C++ library 1.8.0  (openskp::build_instanced_scene)
+   |  OpenSKP C++ library 1.10.0  (openskp::build_instanced_scene)
    v
 InstancedScene        metres, Y up; meshes stored once, placements as a tree
    |  OpenSKPCore     no Unreal code: converts to Unreal units and axes, picks names
@@ -59,7 +59,7 @@ Import plan           plain C++ data: meshes, materials, textures, nodes
 Static Meshes, Material Instances, Textures, and the placed scene
 ```
 
-**The library (Decided, D-05).** The plugin reads files only through OpenSKP's C++ library, pinned to release 1.8.0 (tag `cpp-v1.8.0`). The copy inside the plugin is never edited. If the library has a bug or is missing something, open an issue in this repository; the maintainers fix it in OpenSKP and release it. The changes the spike asked for are tracked in iamahsanmehmood/openskp#833.
+**The library (Decided, D-05).** The plugin reads files only through OpenSKP's C++ library, pinned to release 1.10.0 (tag `cpp-v1.10.0`). The copy inside the plugin is never edited. If the library has a bug or is missing something, open an issue in this repository; the maintainers fix it in OpenSKP and release it. The changes the spike asked for are tracked in iamahsanmehmood/openskp#833.
 
 **Two layers (Decided, D-06).** The work is split in two so that most of it can be tested in seconds without starting Unreal:
 
@@ -279,9 +279,8 @@ OpenSKP/                     the plugin; this folder goes into a project's Plugi
   OpenSKP.uplugin
   Content/Materials/         the six parent materials and the white texture (section 6)
   Source/
-    ThirdParty/openskp/      OpenSKP C++ 1.8.0, not edited
+    ThirdParty/openskp/      OpenSKP C++ 1.10.0, not edited (includes its vendored third_party/stb/)
     ThirdParty/miniz/        miniz, not edited
-    ThirdParty/stb/          stb_image.h and stb_image_write.h, not edited, until the library ships them (openskp#833)
     OpenSKPCore/             no Unreal headers: scene to import plan
     OpenSKPImporter/         editor module: the Interchange translator and pipeline
     OpenSKPTests/            Unreal automation tests

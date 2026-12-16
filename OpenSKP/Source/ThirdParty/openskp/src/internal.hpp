@@ -105,7 +105,22 @@ struct GeometryBuilder {
   // Curve id -> its analytic arc, for the curves that are arcs.
   std::map<EntityId, RawArcFrame> arc_curves;
   std::map<EntityId, RawFace> faces;
+  // Face entity ids in the order they were first encountered in the source
+  // file (VFF TLV order or classic entity order). `faces` above is a std::map
+  // (sorted by EntityId), so `build_local_face_groups` iterates this vector
+  // instead to match Python's insertion-ordered dict.
+  std::vector<EntityId> face_order;
   std::vector<RawInstance> instances;
+
+  void add_face(EntityId id, RawFace face) {
+    auto [it, inserted] = faces.try_emplace(id, std::move(face));
+    if (inserted) {
+      face_order.push_back(id);
+    } else {
+      it->second = std::move(face);
+    }
+  }
+
   std::vector<SectionPlane> section_planes;
   std::vector<TextEntity> texts;
   std::vector<Dimension> dimensions;
@@ -334,12 +349,6 @@ RawParsed parse_legacy(const ByteBuffer&, const ParseOptions&);
 // one - two same-named types in nested scopes are different types in
 // C++, so this can't be split into "forward-declared here, defined
 // there" without every V-typed field silently binding to the wrong one.
-struct LegacyDimension {
-  Dimension geometry;
-  std::optional<std::uint64_t> connect1;
-  std::optional<std::uint64_t> connect2;
-};
-
 struct LegacyFaceAnchor {
   std::uint64_t face{};
   std::vector<std::uint64_t> path;
@@ -353,6 +362,24 @@ struct LegacyFaceAnchor {
 struct LegacyPathEntry {
   std::uint64_t slot{};
   bool walker{};
+};
+
+// One attached connection of a classic CDimensionLinear: the target entity
+// (vertex, edge, construction point/line, or face), its connection kind/params,
+// and the instance path from the dimension's owner down to the target.
+struct LegacyDimConnection {
+  std::uint32_t kind{};
+  LegacyPathEntry target{};
+  std::vector<LegacyPathEntry> path;
+  Vec3 params{};
+};
+
+struct LegacyDimension {
+  Dimension geometry;
+  std::optional<std::uint64_t> connect1;
+  std::optional<std::uint64_t> connect2;
+  std::optional<LegacyDimConnection> connection1;
+  std::optional<LegacyDimConnection> connection2;
 };
 
 // A classic text label. One attached to a vertex stores no point: `vertex` is
@@ -516,6 +543,11 @@ void collect_definitions(const std::vector<TlvNode>&, std::map<EntityId, RawDefi
 void collect_model_attribute_dictionaries(const TlvNode&, ParsedAttrDictionaries&);
 SkpModel build_model(RawParsed&&, const ParseOptions& = {});
 std::vector<Page> build_pages(const RawParsed&);
+bool is_generic_definition_name(const std::string& name);
+bool omitted_from_scene(const std::string& dict_name);
+bool is_non_zero_origin(const std::array<double, 3>& origin);
+std::array<double, 3> compute_mesh_origin_from_bounds(double min_x, double max_x, double min_y,
+                                                      double max_y, double min_z, double max_z);
 Scene build_scene_raw(RawParsed&&, const ParseOptions&);
 InstancedScene build_instanced_scene_raw(RawParsed&&, const ParseOptions&);
 std::vector<double> fold_scale(const std::vector<double>&);

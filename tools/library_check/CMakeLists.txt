@@ -5,6 +5,8 @@ project(openskp_library_check CXX C)
 
 set(OPENSKP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(OPENSKP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(OPENSKP_ENABLE_GLTF OFF CACHE BOOL "" FORCE)
+set(OPENSKP_ENABLE_FRAGMENTS OFF CACHE BOOL "" FORCE)
 
 set(OPENSKP_CPP_DIR "" CACHE PATH "A local openskp/packages/cpp folder; empty downloads the pinned release")
 if(OPENSKP_CPP_DIR)
@@ -14,7 +16,7 @@ else()
   FetchContent_Declare(
     openskp
     GIT_REPOSITORY https://github.com/iamahsanmehmood/openskp.git
-    GIT_TAG cpp-v1.8.0
+    GIT_TAG cpp-v1.10.0
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR packages/cpp
   )

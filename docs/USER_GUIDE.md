@@ -8,7 +8,7 @@ OpenSKP lets you import SketchUp (`.skp`) files directly into the Unreal Engine 
 - **Operating system:**
   - **Windows 11 (`x64`):** tested in Unreal Engine 5.8 by the project.
   - **Linux (`x86_64`):** included in `0.1`; the engine-free core is built and tested on Linux on every PR, while **the Unreal Editor part is not yet confirmed on Linux** (see [Linux](#linux) below).
-- **SketchUp file versions:** SketchUp 3 through SketchUp 2027 (read directly through OpenSKP 1.8.0)
+- **SketchUp file versions:** SketchUp 3 through SketchUp 2027 (read directly through OpenSKP 1.10.0)
 - **Built-in Unreal plugins:** `Interchange` and `InterchangeEditor` (enabled automatically when `OpenSKP` is enabled)
 
 ## Install
@@ -139,4 +139,4 @@ ctest --test-dir core-tests/build --output-on-failure
   - Text labels, dimensions, and section planes
   - SketchUp attribute dictionaries / Dynamic Component metadata
   - Automatic Instanced Static Mesh (`ISM` / `HISM`) batching for repeated copies
-- **Upstream OpenSKP 1.8.0 notes:** The plugin follows what OpenSKP 1.8.0 reads from the `.skp` file (for example, material opacity flags on certain synthetic writer files tracked in `iamahsanmehmood/openskp#837`).
+- **Parts far from their own origin (>100 m):** When a component's geometry is drawn more than 100 m from its own local origin in SketchUp, OpenSKP 1.10.0 stores the mesh vertices relative to a local `mesh_origin` and folds that offset into the placed actor's transform (and removes it for child actors). World positions and overall model bounds stay exact, while that part's pivot sits near its geometry rather than at the far origin.
