@@ -17,7 +17,7 @@ Read these once, in this order:
 3. **Build it, with its tests.** A feature comes with the tests that prove it, in the same PR.
 4. **Run the tests on your PC**: level 1, level 2, and the pictures if anything visible changed.
 5. **Open a PR** with the test report filled in. One issue per PR. Keep it small enough to review in one sitting.
-6. **Review.** A maintainer reads the code and the report and answers with an approval or with specific changes. A maintainer's own PR is reviewed by the other one. The [maintainers](README.md#maintainers) are Noor Ali ([@nooraliqureshi](https://github.com/nooraliqureshi)) and Ahsan Mehmood ([@iamahsanmehmood](https://github.com/iamahsanmehmood)).
+6. **Review.** A maintainer reads the code and the report and answers with an approval or with specific changes. A maintainer's own PR is reviewed by the other one. The [maintainers](README.md#the-people-behind-it) are Noor Ali ([@nooraliqureshi](https://github.com/nooraliqureshi)) and Ahsan Mehmood ([@iamahsanmehmood](https://github.com/iamahsanmehmood)).
 7. **Merge.** A maintainer merges, with a squash, after GitHub's checks are green.
 
 ## Done when

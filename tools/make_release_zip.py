@@ -5,7 +5,7 @@ Usage:
     python tools/make_release_zip.py --ref HEAD --output build/OpenSKP-0.1.0-UE5.8.zip
     python tools/make_release_zip.py --verify build/OpenSKP-0.1.0-UE5.8.zip
 
-Includes only the files listed in docs/RELEASE.md section 5 and fails if any
+Includes only the files listed in docs/RELEASE.md section 3 and fails if any
 build output directory (Binaries/, Intermediate/, Saved/, DerivedDataCache/),
 compiled binary, unexpected file, or embedded personal/local path is present.
 """
@@ -103,7 +103,7 @@ def default_zip_name(version_name: str, engine_version: str = DEFAULT_ENGINE_VER
 
 
 def is_allowed_release_path(rel_posix: str) -> bool:
-    """Return True iff rel_posix belongs to the docs/RELEASE.md section 5 allowlist."""
+    """Return True iff rel_posix belongs to the docs/RELEASE.md section 3 allowlist."""
     if rel_posix in ALLOWED_EXACT_PATHS:
         return True
     parts = PurePosixPath(rel_posix).parts
@@ -123,7 +123,7 @@ def is_allowed_release_path(rel_posix: str) -> bool:
 
 
 def validate_archive_entries(entries: Mapping[str, bytes]) -> list[str]:
-    """Validate normalized archive entries against docs/RELEASE.md section 5 and privacy rules."""
+    """Validate normalized archive entries against docs/RELEASE.md section 3 and privacy rules."""
     problems: list[str] = []
     seen_lower: dict[str, str] = {}
     present_source_subdirs: set[str] = set()
@@ -155,7 +155,7 @@ def validate_archive_entries(entries: Mapping[str, bytes]) -> list[str]:
             continue
 
         if not is_allowed_release_path(raw_path):
-            problems.append(f"{raw_path}: not in docs/RELEASE.md section 5 release allowlist")
+            problems.append(f"{raw_path}: not in docs/RELEASE.md section 3 release allowlist")
             continue
 
         if len(parts) >= 4 and parts[:2] == ("OpenSKP", "Source"):
