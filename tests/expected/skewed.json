@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "skewed.skp",
+    "bytes": 8994,
+    "sha256": "5bdaca56af67e0b080cb58ba209b0e60735848286f7ca5235c7c794f32abf6eb"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.10.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 1,
+    "mesh_sections": 3,
+    "triangles": 12,
+    "back_triangles": 0,
+    "vertices": 24,
+    "materials": 3,
+    "textures": 0,
+    "nodes": 10,
+    "nodes_with_mesh": 5,
+    "hidden_nodes": 0,
+    "max_depth": 3,
+    "tags": 1,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        -0.14279,
+        0.0,
+        -3.52581
+      ],
+      "max": [
+        7.3,
+        0.4,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        -14.279,
+        -352.581,
+        0.0
+      ],
+      "max": [
+        730.0,
+        0.0,
+        40.0
+      ],
+      "size": [
+        744.279,
+        352.581,
+        40.0
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 10
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Block",
+      "placed": 5,
+      "sections": 3,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Marker blue",
+        "Marker red",
+        "Sand"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "Marker blue",
+      "base_color": [
+        0.1961,
+        0.4314,
+        0.8235,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Marker red",
+      "base_color": [
+        0.7843,
+        0.1569,
+        0.1569,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Sand",
+      "base_color": [
+        0.8431,
+        0.7647,
+        0.5882,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Front",
+      "eye_unreal_cm": [
+        685.25,
+        854.85,
+        583.45
+      ],
+      "target_unreal_cm": [
+        375.0,
+        -200.0,
+        25.0
+      ],
+      "up": [
+        -0.12778,
+        -0.43444,
+        0.89159
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "Top",
+      "eye_unreal_cm": [
+        375.0,
+        -200.0,
+        5050.0
+      ],
+      "target_unreal_cm": [
+        375.0,
+        -200.0,
+        25.0
+      ],
+      "up": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "parallel": true,
+      "hidden_tags": [],
+      "ortho_height_cm": 527.344
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Reference",
+        "definition": "Block",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Stretched not skewed",
+        "definition": "Stretched not skewed",
+        "tag": "Layer0",
+        "children": [
+          {
+            "name": "Aligned block",
+            "definition": "Block",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          }
+        ]
+      },
+      {
+        "name": "Stretched parent",
+        "definition": "Stretched parent",
+        "tag": "Layer0",
+        "children": [
+          {
+            "name": "Turned 30 deg",
+            "definition": "Block",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          }
+        ]
+      },
+      {
+        "name": "Deep stretched parent",
+        "definition": "Deep stretched parent",
+        "tag": "Layer0",
+        "children": [
+          {
+            "name": "Middle group",
+            "definition": "Middle group",
+            "tag": "Layer0",
+            "children": [
+              {
+                "name": "Deep turned 40 deg",
+                "definition": "Block",
+                "tag": "Layer0",
+                "mesh": "mesh_0"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Mirrored stretched parent",
+        "definition": "Mirrored stretched parent",
+        "tag": "Layer0",
+        "children": [
+          {
+            "name": "Mirrored turned 30 deg",
+            "definition": "Block",
+            "tag": "Layer0",
+            "mesh": "mesh_0"
+          }
+        ]
+      }
+    ]
+  }
+}

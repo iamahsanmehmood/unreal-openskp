@@ -1,0 +1,287 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "reimport_after_classic.skp",
+    "bytes": 16908,
+    "sha256": "867dfb383aba35c79c2da807c1b548d8d32e3961f2d9eed2684c4027c625153b"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.10.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 5,
+    "mesh_sections": 7,
+    "triangles": 68,
+    "back_triangles": 0,
+    "vertices": 132,
+    "materials": 6,
+    "textures": 0,
+    "nodes": 5,
+    "nodes_with_mesh": 5,
+    "hidden_nodes": 0,
+    "max_depth": 1,
+    "tags": 1,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        0.0,
+        0.0,
+        -3.0
+      ],
+      "max": [
+        7.3,
+        2.2,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        0.0,
+        -300.0,
+        0.0
+      ],
+      "max": [
+        730.0,
+        0.0,
+        220.0
+      ],
+      "size": [
+        730.0,
+        300.0,
+        220.0
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 5
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Base",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Stone"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Crate",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Cap grey",
+        "Timber"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Column",
+      "placed": 1,
+      "sections": 2,
+      "triangles": 20,
+      "back_triangles": 0,
+      "vertices": 36,
+      "materials": [
+        "Brick",
+        "Cap grey"
+      ]
+    },
+    {
+      "id": "mesh_3",
+      "definition": "Marker",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Cobalt"
+      ]
+    },
+    {
+      "id": "mesh_4",
+      "definition": "Post",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Leaf green"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "Brick",
+      "base_color": [
+        0.7255,
+        0.2941,
+        0.2353,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Cap grey",
+      "base_color": [
+        0.4706,
+        0.4902,
+        0.5098,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Cobalt",
+      "base_color": [
+        0.2157,
+        0.4118,
+        0.7843,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Leaf green",
+      "base_color": [
+        0.2549,
+        0.6471,
+        0.3333,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Stone",
+      "base_color": [
+        0.7059,
+        0.6863,
+        0.6471,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Timber",
+      "base_color": [
+        0.7451,
+        0.549,
+        0.3333,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Front",
+      "eye_unreal_cm": [
+        669.111,
+        858.979,
+        657.4
+      ],
+      "target_unreal_cm": [
+        365.0,
+        -175.0,
+        110.0
+      ],
+      "up": [
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "Top",
+      "eye_unreal_cm": [
+        365.0,
+        -175.0,
+        5220.0
+      ],
+      "target_unreal_cm": [
+        365.0,
+        -175.0,
+        110.0
+      ],
+      "up": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "parallel": true,
+      "hidden_tags": [],
+      "ortho_height_cm": 513.281
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Base",
+        "definition": "Base",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Moving box",
+        "definition": "Crate",
+        "tag": "Layer0",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Shaping block",
+        "definition": "Column",
+        "tag": "Layer0",
+        "mesh": "mesh_2"
+      },
+      {
+        "name": "New name",
+        "definition": "Marker",
+        "tag": "Layer0",
+        "mesh": "mesh_3"
+      },
+      {
+        "name": "Added post",
+        "definition": "Post",
+        "tag": "Layer0",
+        "mesh": "mesh_4"
+      }
+    ]
+  }
+}

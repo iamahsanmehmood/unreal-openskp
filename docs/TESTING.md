@@ -101,7 +101,7 @@ Material names are not always unique. A model with unpainted faces has two mater
 
 ## The test models
 
-All of them are ours: drawn by a script (`garden_studio.skp` by OpenSKP's writer, `far_origin.skp` by [tools/make_far_origin_model.py](../tools/make_far_origin_model.py), the others by SketchUp 2025 running [tools/sketchup/build_test_models.rb](../tools/sketchup/README.md)).
+All of them are ours: drawn by a script (`garden_studio.skp` by OpenSKP's writer, `far_origin.skp` by [tools/make_far_origin_model.py](../tools/make_far_origin_model.py), `skewed.skp`, `attributes.skp` and the four `reimport_*.skp` by [tools/make_skew_attribute_reimport_models.py](../tools/make_skew_attribute_reimport_models.py), the others by SketchUp 2025 running [tools/sketchup/build_test_models.rb](../tools/sketchup/README.md)).
 
 | Model | What it tests | Meshes | Sections | Triangles | Materials | Placed parts | Scenes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -114,9 +114,14 @@ All of them are ours: drawn by a script (`garden_studio.skp` by OpenSKP's writer
 | `garden_studio_su2017.skp` | The garden saved by SketchUp 2025 as a SketchUp 2017 file | 13 | 20 | 616 | 18 | 99 | 4 |
 | `garden_studio_su2025.skp` | The garden saved by SketchUp 2025 in its own format (SketchUp 2021 and later) | 13 | 20 | 616 | 18 | 99 | 4 |
 | `far_origin.skp` | A component drawn >100 m from its own origin (`mesh_origin`) with a nested child inside, plus an origin marker | 3 | 3 | 36 | 3 | 3 | 1 |
+| `skewed.skp` | Issue #12. One lopsided block: unchanged, in a group stretched along X, turned 30° inside a stretched group (skewed), the same one level deeper, and turned inside a mirrored and stretched group | 1 | 3 | 12 | 3 | 10 | 2 |
+| `attributes.skp` | Issue #14. Dynamic Component values, two more dictionaries that share a key, empty values, text in German, Japanese, Arabic, French and Russian, a nested group with its own data, and a part with none. Its expected numbers list them under `attributes` | 3 | 3 | 36 | 3 | 4 | 2 |
+| `reimport_before_classic.skp`, `reimport_after_classic.skp` | Issue #11, SketchUp 2017 format. Five parts; in "after" one moved and turned, one changed shape, one was renamed, one removed and one added. These files keep no GUIDs, so parts are matched by their place in the tree | 5 | 6 / 7 | 60 / 68 | 6 | 5 | 2 |
+| `reimport_before_2021.skp`, `reimport_after_2021.skp` | Issue #11, the same in the 2021+ format, where every part that survives keeps its GUID | 5 | 6 / 7 | 60 / 68 | 6 | 5 | 2 |
 
 Notes:
 
+- The `reimport_*` before and after files share their saved views, so their pictures line up.
 - The two garden copies have no pictures of their own. They are the same model, so compare them with the `garden_studio_*.jpg` pictures.
 
 ## Damaged files

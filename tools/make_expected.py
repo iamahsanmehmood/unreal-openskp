@@ -71,6 +71,32 @@ def tree(node):
     return out
 
 
+def attributes(root):
+    """Every node with attribute data, by its path of names from the root.
+
+    "properties" are the Dynamic Component values, "attribute_dictionaries" the
+    other dictionaries, both sorted by key. Nodes with neither are left out.
+    """
+    out = []
+
+    def visit(node, path):
+        props = dict(sorted((node.properties or {}).items()))
+        dicts = {name: dict(sorted(values.items()))
+                 for name, values in sorted((node.attribute_dictionaries or {}).items())}
+        if props or dicts:
+            entry = {"path": "/".join(path), "node": node.name}
+            if props:
+                entry["properties"] = props
+            if dicts:
+                entry["attribute_dictionaries"] = dicts
+            out.append(entry)
+        for child in node.children:
+            visit(child, path + [child.name])
+
+    visit(root, [root.name])
+    return sorted(out, key=lambda e: e["path"])
+
+
 def main(model_path, out_path):
     model_path = Path(model_path)
     data = model_path.read_bytes()
@@ -186,6 +212,10 @@ def main(model_path, out_path):
         "views": [view(p) for p in scene.pages],
         "hierarchy": tree(scene.scene_hierarchy),
     }
+    # Only in files whose model has attribute data, so the others stay as they were.
+    attrs = attributes(scene.scene_hierarchy)
+    if attrs:
+        expected["attributes"] = attrs
     Path(out_path).write_text(json.dumps(expected, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {out_path}: {expected['counts']}")
 
