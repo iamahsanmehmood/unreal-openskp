@@ -1,0 +1,277 @@
+{
+  "schema": 1,
+  "source": {
+    "file": "attributes.skp",
+    "bytes": 9779,
+    "sha256": "0a89e93c73dad6930dc08fa83e497ba7b5a5e7da3b7b8bbce224684f9527b3b9"
+  },
+  "generated_with": {
+    "library": "openskp (Python)",
+    "version": "1.10.0",
+    "options": "defaults: unpainted_faces=style, include_hidden=false, original_textures=false"
+  },
+  "counts": {
+    "meshes": 3,
+    "mesh_sections": 3,
+    "triangles": 36,
+    "back_triangles": 0,
+    "vertices": 72,
+    "materials": 3,
+    "textures": 0,
+    "nodes": 4,
+    "nodes_with_mesh": 3,
+    "hidden_nodes": 0,
+    "max_depth": 2,
+    "tags": 1,
+    "scenes": 2
+  },
+  "bounds": {
+    "scene_m_y_up": {
+      "min": [
+        0.0,
+        0.0,
+        -0.8
+      ],
+      "max": [
+        5.0,
+        2.1,
+        0.0
+      ]
+    },
+    "unreal_cm": {
+      "min": [
+        0.0,
+        -80.0,
+        0.0
+      ],
+      "max": [
+        500.0,
+        0.0,
+        210.0
+      ],
+      "size": [
+        500.0,
+        80.0,
+        210.0
+      ]
+    }
+  },
+  "tags": [
+    {
+      "name": "Layer0",
+      "hidden": false,
+      "nodes": 4
+    }
+  ],
+  "meshes": [
+    {
+      "id": "mesh_0",
+      "definition": "Door",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Oak"
+      ]
+    },
+    {
+      "id": "mesh_1",
+      "definition": "Plain block",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Plaster"
+      ]
+    },
+    {
+      "id": "mesh_2",
+      "definition": "Panel",
+      "placed": 1,
+      "sections": 1,
+      "triangles": 12,
+      "back_triangles": 0,
+      "vertices": 24,
+      "materials": [
+        "Steel"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "Oak",
+      "base_color": [
+        0.7255,
+        0.5686,
+        0.3725,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Plaster",
+      "base_color": [
+        0.8824,
+        0.8706,
+        0.8392,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    },
+    {
+      "name": "Steel",
+      "base_color": [
+        0.5098,
+        0.5686,
+        0.6275,
+        1.0
+      ],
+      "texture": null,
+      "double_sided": true,
+      "alpha_mode": "OPAQUE"
+    }
+  ],
+  "textures": [],
+  "views": [
+    {
+      "name": "Front",
+      "eye_unreal_cm": [
+        449.902,
+        629.665,
+        464.823
+      ],
+      "target_unreal_cm": [
+        250.0,
+        -50.0,
+        105.0
+      ],
+      "up": [
+        -0.12778,
+        -0.43444,
+        0.89159
+      ],
+      "parallel": false,
+      "hidden_tags": [],
+      "fov_vertical_degrees": 35.0,
+      "fov_horizontal_degrees_16_9": 58.544
+    },
+    {
+      "name": "Top",
+      "eye_unreal_cm": [
+        250.0,
+        -50.0,
+        5210.0
+      ],
+      "target_unreal_cm": [
+        250.0,
+        -50.0,
+        105.0
+      ],
+      "up": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "parallel": true,
+      "hidden_tags": [],
+      "ortho_height_cm": 351.562
+    }
+  ],
+  "hierarchy": {
+    "name": "ROOT",
+    "definition": "ROOT_MODEL",
+    "tag": "Layer0",
+    "children": [
+      {
+        "name": "Fire door",
+        "definition": "Door",
+        "tag": "Layer0",
+        "mesh": "mesh_0"
+      },
+      {
+        "name": "Plain block",
+        "definition": "Plain block",
+        "tag": "Layer0",
+        "mesh": "mesh_1"
+      },
+      {
+        "name": "Wall assembly",
+        "definition": "Wall assembly",
+        "tag": "Layer0",
+        "children": [
+          {
+            "name": "Acoustic panel",
+            "definition": "Panel",
+            "tag": "Layer0",
+            "mesh": "mesh_2"
+          }
+        ]
+      }
+    ]
+  },
+  "attributes": [
+    {
+      "path": "ROOT/Fire door",
+      "node": "Fire door",
+      "properties": {
+        "fire_rating": "EI60",
+        "lenx": "35.433",
+        "lenz": "82.677",
+        "notes": "",
+        "summary": "Brandschutztür — 木製ドア"
+      },
+      "attribute_dictionaries": {
+        "BIM": {
+          "comment": "",
+          "manufacturer": "Holzbau München",
+          "sku": "DR-101"
+        },
+        "Facility": {
+          "inspection": "Jährlich",
+          "sku": "FM-900",
+          "zone": "الطابق الثاني"
+        }
+      }
+    },
+    {
+      "path": "ROOT/Wall assembly",
+      "node": "Wall assembly",
+      "attribute_dictionaries": {
+        "BIM": {
+          "sku": "ASM-01",
+          "storey": "2F 会議室"
+        },
+        "Facility": {
+          "empty_field": "",
+          "sku": "FM-ASM-01"
+        }
+      }
+    },
+    {
+      "path": "ROOT/Wall assembly/Acoustic panel",
+      "node": "Acoustic panel",
+      "properties": {
+        "material_grade": "A2-s1,d0",
+        "price_eur": "420"
+      },
+      "attribute_dictionaries": {
+        "BIM": {
+          "finish": "Émail mat",
+          "sku": "PNL-204"
+        },
+        "Facility": {
+          "room": "Секция Б",
+          "sku": "FM-204"
+        }
+      }
+    }
+  ]
+}
