@@ -277,6 +277,8 @@ No limit is set yet. Every test report gives the import time for each test model
 ```
 OpenSKP/                     the plugin; this folder goes into a project's Plugins folder
   OpenSKP.uplugin
+  Config/FilterPlugin.ini    packaging filter for RunUAT BuildPlugin (Fab 4.3.7.3.b)
+  Resources/Icon128.png      128 x 128 plugin icon from the OpenSKP logo
   Content/Materials/         the six parent materials and the white texture (section 6)
   Source/
     ThirdParty/openskp/      OpenSKP C++ 1.10.0, not edited (includes its vendored third_party/stb/)

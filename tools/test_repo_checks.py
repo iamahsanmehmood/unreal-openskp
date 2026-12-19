@@ -157,6 +157,35 @@ class RepoChecksUnitTest(unittest.TestCase):
     def test_check_includes_passes_on_real_repository(self) -> None:
         self.assertEqual(repo_checks.check_includes(), [])
 
+    def test_check_copyright_enforces_header_and_skips_third_party(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_root = Path(tmp)
+            own_cpp = fake_root / "OpenSKP" / "Source" / "OpenSKPImporter" / "Private" / "Ok.cpp"
+            missing_cs = fake_root / "OpenSKP" / "Source" / "OpenSKPImporter" / "Bad.Build.cs"
+            third_party = fake_root / "OpenSKP" / "Source" / "ThirdParty" / "openskp" / "src" / "parser.cpp"
+            ct_cpp = fake_root / "core-tests" / "core_tests.cpp"
+            for p in (own_cpp, missing_cs, third_party, ct_cpp):
+                p.parent.mkdir(parents=True, exist_ok=True)
+
+            own_cpp.write_text(f"{repo_checks.COPYRIGHT_HEADER}\n\nint ok = 1;\n", encoding="utf-8")
+            missing_cs.write_text("using UnrealBuildTool;\n", encoding="utf-8")
+            third_party.write_text("// upstream file without our copyright\n", encoding="utf-8")
+            ct_cpp.write_text("// wrong header\n", encoding="utf-8")
+
+            tracked = [own_cpp, missing_cs, third_party, ct_cpp]
+            with mock.patch.object(repo_checks, "ROOT", fake_root), mock.patch.object(
+                repo_checks, "repo_files", return_value=tracked
+            ):
+                problems = repo_checks.check_copyright()
+
+            self.assertEqual(len(problems), 2, f"Unexpected problems: {problems}")
+            self.assertTrue(any("Bad.Build.cs" in p for p in problems))
+            self.assertTrue(any("core_tests.cpp" in p for p in problems))
+            self.assertFalse(any("ThirdParty" in p for p in problems))
+
+    def test_check_copyright_passes_on_real_repository(self) -> None:
+        self.assertEqual(repo_checks.check_copyright(), [])
+
     def test_check_report_accepts_valid_report_and_documents_only(self) -> None:
         docs_only = "## Test report\n\nDocuments only\n"
         self.assertEqual(repo_checks.check_report(docs_only), [])

@@ -2,13 +2,15 @@
 
     python tools/repo_checks.py files
     python tools/repo_checks.py includes
+    python tools/repo_checks.py copyright
     python tools/repo_checks.py expected        (needs: pip install openskp==1.10.0)
     python tools/repo_checks.py report pr_body.md
 
-files     no engine files, build output, large binaries, or local paths in .uasset files
-includes  every #include "..." under OpenSKP/Source and core-tests matches exact file letter case
-expected  tests/expected/*.json still match what tools/make_expected.py produces
-report    the PR description has a filled-in test report (docs/TESTING.md)
+files      no engine files, build output, large binaries, or local paths in .uasset files
+includes   every #include "..." under OpenSKP/Source and core-tests matches exact file letter case
+copyright  every plugin-owned source/header/Build.cs file starts with the copyright header
+expected   tests/expected/*.json still match what tools/make_expected.py produces
+report     the PR description has a filled-in test report (docs/TESTING.md)
 
 Exit code 0 when the check passes, 1 when it fails.
 """
@@ -28,6 +30,8 @@ BINARY_SUFFIXES = {".dll", ".lib", ".pdb", ".exe", ".so", ".dylib", ".a", ".obj"
 ASSET_SUFFIXES = {".uasset", ".umap"}
 ASSET_HOME = ("OpenSKP", "Content")
 SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cpp", ".inl"}
+COPYRIGHT_SUFFIXES = SOURCE_SUFFIXES | {".cs"}
+COPYRIGHT_HEADER = "// Copyright (c) 2026 Noor Ali and Ahsan Mehmood (OpenSKP). MIT License."
 SIZE_LIMIT = 2 * 1024 * 1024
 MODEL_SIZE_LIMIT = 5 * 1024 * 1024
 SKIP_WHEN_WALKING = {".git", "__pycache__", ".venv", "build"} | BUILD_FOLDERS
@@ -278,6 +282,36 @@ def check_includes() -> list[str]:
     return problems
 
 
+def check_copyright() -> list[str]:
+    """Verify every plugin-owned source, header, and Build.cs file starts with the copyright header."""
+    problems: list[str] = []
+    for path in sorted(repo_files()):
+        if not path.is_file() or path.suffix.lower() not in COPYRIGHT_SUFFIXES:
+            continue
+        rel = path.relative_to(ROOT)
+        parts = rel.parts
+        in_plugin_source = len(parts) >= 3 and parts[:2] == ("OpenSKP", "Source")
+        in_core_tests = len(parts) >= 2 and parts[0] == "core-tests"
+        if not (in_plugin_source or in_core_tests):
+            continue
+        if any(p.startswith("build") for p in parts) or (set(parts[:-1]) & BUILD_FOLDERS):
+            continue
+        # Never touch upstream ThirdParty or core-tests/third_party files (D-05).
+        if in_plugin_source and parts[2] == "ThirdParty":
+            continue
+        if in_core_tests and parts[1] == "third_party":
+            continue
+
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        first_line = lines[0].strip() if lines else ""
+        if first_line != COPYRIGHT_HEADER:
+            problems.append(
+                f"{rel}: missing required copyright header on line 1 "
+                f"(expected '{COPYRIGHT_HEADER}')"
+            )
+    return problems
+
+
 def check_expected():
     problems = []
     models = sorted((ROOT / "tests" / "models").glob("*.skp"))
@@ -350,6 +384,8 @@ def main(argv):
         problems = check_files()
     elif len(argv) >= 2 and argv[1] == "includes":
         problems = check_includes()
+    elif len(argv) >= 2 and argv[1] == "copyright":
+        problems = check_copyright()
     elif len(argv) >= 2 and argv[1] == "expected":
         problems = check_expected()
     elif len(argv) == 3 and argv[1] == "report":

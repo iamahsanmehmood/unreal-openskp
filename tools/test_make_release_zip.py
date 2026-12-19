@@ -18,13 +18,36 @@ if str(TOOLS_DIR) not in sys.path:
 import make_release_zip as releaser
 
 
+def _minimal_valid_png_128() -> bytes:
+    """Minimal PNG header bytes with 128x128 IHDR dimensions for unit tests."""
+    import struct
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII5B", 13, b"IHDR", 128, 128, 8, 6, 0, 0, 0)
+
+
 def _minimal_valid_entries() -> dict[str, bytes]:
-    uplugin = json.dumps({"FileVersion": 3, "VersionName": "0.1.0"}).encode("utf-8")
+    uplugin = json.dumps(
+        {
+            "FileVersion": 3,
+            "VersionName": "0.1.0",
+            "FabURL": "",
+            "SupportURL": "https://github.com/iamahsanmehmood/unreal-openskp/issues",
+            "Modules": [
+                {"Name": "OpenSKPCore", "Type": "Editor", "PlatformAllowList": ["Win64", "Linux"]},
+                {"Name": "OpenSKPImporter", "Type": "Editor", "PlatformAllowList": ["Win64", "Linux"]},
+                {"Name": "OpenSKPTests", "Type": "Editor", "PlatformAllowList": ["Win64", "Linux"]},
+            ],
+        }
+    ).encode("utf-8")
+    hdr = b"// Copyright (c) 2026 Noor Ali and Ahsan Mehmood (OpenSKP). MIT License.\n\n"
     entries: dict[str, bytes] = {
         "OpenSKP/OpenSKP.uplugin": uplugin,
-        "OpenSKP/Source/OpenSKPCore/OpenSKPCore.Build.cs": b"// core\n",
-        "OpenSKP/Source/OpenSKPImporter/OpenSKPImporter.Build.cs": b"// importer\n",
-        "OpenSKP/Source/OpenSKPTests/OpenSKPTests.Build.cs": b"// tests\n",
+        "OpenSKP/Config/FilterPlugin.ini": b"[FilterPlugin]\n/Source/ThirdParty/...\n",
+        "OpenSKP/Resources/Icon128.png": _minimal_valid_png_128(),
+        "OpenSKP/Source/OpenSKPCore/OpenSKPCore.Build.cs": hdr + b"// core\n",
+        "OpenSKP/Source/OpenSKPImporter/OpenSKPImporter.Build.cs": hdr + b"// importer\n",
+        "OpenSKP/Source/OpenSKPTests/OpenSKPTests.Build.cs": hdr + b"// tests\n",
+        "OpenSKP/Source/ThirdParty/openskp/LICENSE": b"MIT\n",
+        "OpenSKP/Source/ThirdParty/miniz/LICENSE": b"MIT\n",
         "OpenSKP/Source/ThirdParty/openskp/README.md": b"openskp\n",
         "LICENSE": b"MIT\n",
         "README.md": b"# unreal-openskp\n",
@@ -192,6 +215,69 @@ class MakeReleaseZipUnitTest(unittest.TestCase):
             self.assertTrue((single_dir / "build" / "OpenSKP-0.1.0-UE5.9.zip").is_file())
             self.assertFalse((single_dir / "build" / "OpenSKP-0.1.0-UE5.8.zip").exists())
 
+    def test_build_fab_package_sets_engine_version_and_excludes_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo_dir = tmp_path / "repo"
+            repo_dir.mkdir()
+            _init_git_repo_with_files(repo_dir, _minimal_valid_entries())
+
+            stdout_buf = io.StringIO()
+            with contextlib.redirect_stdout(stdout_buf):
+                rc = releaser.main(
+                    [
+                        "--repo-root", str(repo_dir),
+                        "--ref", "HEAD",
+                        "--fab",
+                        "--fab-url", "com.epicgames.launcher://ue/Fab/product/example",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+
+            for ver in ("5.8", "5.9"):
+                fab_zip = repo_dir / "build" / f"OpenSKP-0.1.0-UE{ver}-Fab.zip"
+                fab_dir = repo_dir / "build" / "fab" / f"UE{ver}" / "OpenSKP"
+                self.assertTrue(fab_zip.is_file())
+                self.assertTrue((fab_dir / "OpenSKP.uplugin").is_file())
+                self.assertTrue((fab_dir / "Config" / "FilterPlugin.ini").is_file())
+                self.assertTrue((fab_dir / "Resources" / "Icon128.png").is_file())
+                self.assertFalse((fab_dir / "Source" / "OpenSKPTests").exists())
+                self.assertEqual(releaser.verify_fab_zip(fab_zip, expected_engine_version=ver), [])
+
+                with zipfile.ZipFile(fab_zip, "r") as zf:
+                    names = set(zf.namelist())
+                    uplugin = json.loads(zf.read("OpenSKP/OpenSKP.uplugin").decode("utf-8"))
+
+                self.assertFalse(any("OpenSKPTests" in n for n in names))
+                self.assertNotIn("README.md", names)
+                self.assertEqual(uplugin["EngineVersion"], f"{ver}.0")
+                self.assertEqual(uplugin["FabURL"], "com.epicgames.launcher://ue/Fab/product/example")
+                mod_names = [m["Name"] for m in uplugin["Modules"]]
+                self.assertEqual(mod_names, ["OpenSKPCore", "OpenSKPImporter"])
+                for mod in uplugin["Modules"]:
+                    self.assertEqual(mod["PlatformAllowList"], ["Win64", "Linux"])
+
+    def test_validate_fab_entries_catches_missing_copyright_engine_version_and_long_paths(self) -> None:
+        raw = _minimal_valid_entries()
+        fab_entries, _ = releaser.prepare_fab_entries(raw, {}, engine_version="5.9")
+        self.assertEqual(releaser.validate_fab_entries(fab_entries, expected_engine_version="5.9"), [])
+
+        # Missing copyright header in plugin-owned file
+        bad_hdr = dict(fab_entries)
+        bad_hdr["OpenSKP/Source/OpenSKPImporter/OpenSKPImporter.Build.cs"] = b"// no copyright\n"
+        self.assertTrue(any("copyright header" in p for p in releaser.validate_fab_entries(bad_hdr)))
+
+        # Path > 170 chars (Fab 4.3.7.3.c)
+        long_path_entries = dict(fab_entries)
+        long_path = "OpenSKP/Source/ThirdParty/openskp/" + ("a" * 150) + ".txt"
+        long_path_entries[long_path] = b"x"
+        self.assertTrue(any("170-char limit" in p for p in releaser.validate_fab_entries(long_path_entries)))
+
+        # Wrong icon dimensions
+        bad_icon = dict(fab_entries)
+        bad_icon["OpenSKP/Resources/Icon128.png"] = b"not a png"
+        self.assertTrue(any("128x128 PNG" in p for p in releaser.validate_fab_entries(bad_icon)))
+
     def test_build_release_zip_succeeds_on_real_repository_head(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             version_name = releaser.read_plugin_version(releaser.REPO_ROOT, "HEAD")
@@ -204,6 +290,19 @@ class MakeReleaseZipUnitTest(unittest.TestCase):
             self.assertEqual(created, out_zip)
             self.assertGreater(count, 100)
             self.assertEqual(releaser.verify_release_zip(out_zip), [])
+
+            fab_zip = Path(tmp) / releaser.default_fab_zip_name(version_name, "5.9")
+            created_fab, fab_dir, fab_count = releaser.build_fab_package(
+                fab_zip,
+                engine_version="5.9",
+                fab_folder_root=Path(tmp) / "fab59",
+                repo_root=releaser.REPO_ROOT,
+                git_ref="HEAD",
+            )
+            self.assertEqual(created_fab, fab_zip)
+            self.assertIsNotNone(fab_dir)
+            self.assertGreater(fab_count, 90)
+            self.assertEqual(releaser.verify_fab_zip(fab_zip, expected_engine_version="5.9"), [])
 
 
 if __name__ == "__main__":
