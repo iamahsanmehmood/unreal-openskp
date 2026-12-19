@@ -21,6 +21,7 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "OpenSKPCore/ImportPlan.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "Templates/Function.h"
@@ -256,7 +257,11 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 		MeshNode->SetPayLoadKey(
 			FString::FromInt(static_cast<int32>(MeshIdx)),
 			EInterchangeMeshPayLoadType::STATIC);
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 9
+		// UE 5.9 deprecated UInterchangeMeshNode::SetSkinnedMesh: static vs skinned mesh is
+		// determined by whether UInterchangeMeshBaseNode::SkeletonDependencyUid is set.
 		MeshNode->SetSkinnedMesh(false);
+#endif
 		MeshNode->SetCustomHasVertexNormal(true);
 		MeshNode->SetCustomHasVertexTangent(false);
 		MeshNode->SetCustomHasVertexBinormal(false);

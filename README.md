@@ -1,10 +1,10 @@
 # OpenSKP for Unreal Engine
 
-**Open SketchUp (`.skp`) files directly in the Unreal Engine 5.8 Editor. SketchUp isn't needed.**
+**Open SketchUp (`.skp`) files directly in the Unreal Engine 5.8 and 5.9 Editor. SketchUp isn't needed.**
 
 [![Latest release](https://img.shields.io/github/v/release/iamahsanmehmood/unreal-openskp?label=release)](https://github.com/iamahsanmehmood/unreal-openskp/releases/latest)
 [![Checks](https://github.com/iamahsanmehmood/unreal-openskp/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/iamahsanmehmood/unreal-openskp/actions/workflows/checks.yml)
-![Unreal Engine 5.8](https://img.shields.io/badge/Unreal%20Engine-5.8-313131?logo=unrealengine)
+![Unreal Engine 5.8 / 5.9](https://img.shields.io/badge/Unreal%20Engine-5.8%20%7C%205.9-313131?logo=unrealengine)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ![The same model in SketchUp and after import in Unreal Engine 5.8, seen from the same cameras](docs/images/sketchup-to-unreal.gif)
@@ -13,7 +13,7 @@
 
 **[Download](https://github.com/iamahsanmehmood/unreal-openskp/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What changed](CHANGELOG.md) · [Report a problem](https://github.com/iamahsanmehmood/unreal-openskp/issues/new/choose)
 
-> **This is a 0.1 preview.** It is tested in Unreal Engine 5.8 on Windows 11. The editor part is not yet confirmed on Linux; [one command](docs/USER_GUIDE.md#linux) runs the tests there, and we would love to hear the result.
+> **This is a preview.** It is tested in Unreal Engine 5.8 and 5.9 on Windows 11. The editor part is not yet confirmed on Linux; [one command](docs/USER_GUIDE.md#linux) runs the tests there, and we would love to hear the result.
 
 ## What you get
 
@@ -34,9 +34,9 @@ The garden studio above has 100 actors, 13 meshes, 18 materials and 4 textures. 
 
 ## Install
 
-You need Unreal Engine 5.8 and, for the first start, a C++ compiler: the download is source code, and Unreal builds it once. On Windows that is Visual Studio 2022 or later with **Desktop development with C++**.
+You need Unreal Engine 5.8 or 5.9 and, for the first start, a C++ compiler: the download is source code, and Unreal builds it once. On Windows that is Visual Studio 2022 or later with **Desktop development with C++** (for Unreal 5.9, include MSVC Build Tools v14.50).
 
-1. Download `OpenSKP-…-UE5.8.zip` from the [latest release](https://github.com/iamahsanmehmood/unreal-openskp/releases/latest) and copy its `OpenSKP` folder into the `Plugins` folder of your project.
+1. Download `OpenSKP-…-UE5.8.zip` or `OpenSKP-…-UE5.9.zip` from the [latest release](https://github.com/iamahsanmehmood/unreal-openskp/releases/latest) and copy its `OpenSKP` folder into the `Plugins` folder of your project.
 2. Open the project, enable **OpenSKP** under **Edit → Plugins**, and restart.
 3. Say **Yes** when Unreal asks to build it. This takes a few minutes, once.
 

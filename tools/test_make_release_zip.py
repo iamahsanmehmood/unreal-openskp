@@ -163,6 +163,35 @@ class MakeReleaseZipUnitTest(unittest.TestCase):
             self.assertFalse(out_zip.exists())
             self.assertIn("personal/local path", stderr_buf.getvalue())
 
+    def test_build_release_zip_makes_one_zip_per_supported_engine_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo_dir = tmp_path / "repo"
+            repo_dir.mkdir()
+            _init_git_repo_with_files(repo_dir, _minimal_valid_entries())
+
+            stdout_buf = io.StringIO()
+            with contextlib.redirect_stdout(stdout_buf):
+                rc = releaser.main(["--repo-root", str(repo_dir), "--ref", "HEAD"])
+            self.assertEqual(rc, 0)
+
+            for ver in ("5.8", "5.9"):
+                zip_path = repo_dir / "build" / f"OpenSKP-0.1.0-UE{ver}.zip"
+                self.assertTrue(zip_path.is_file(), f"Missing release zip for UE {ver}")
+                self.assertEqual(releaser.verify_release_zip(zip_path), [])
+
+            # Single-version flag builds only that version.
+            single_dir = tmp_path / "repo_single"
+            single_dir.mkdir()
+            _init_git_repo_with_files(single_dir, _minimal_valid_entries())
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc_single = releaser.main(
+                    ["--repo-root", str(single_dir), "--ref", "HEAD", "--engine-version", "5.9"]
+                )
+            self.assertEqual(rc_single, 0)
+            self.assertTrue((single_dir / "build" / "OpenSKP-0.1.0-UE5.9.zip").is_file())
+            self.assertFalse((single_dir / "build" / "OpenSKP-0.1.0-UE5.8.zip").exists())
+
     def test_build_release_zip_succeeds_on_real_repository_head(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             version_name = releaser.read_plugin_version(releaser.REPO_ROOT, "HEAD")

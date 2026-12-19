@@ -18,11 +18,11 @@ import run_unreal_tests as runner
 
 
 class RunUnrealTestsUnitTest(unittest.TestCase):
-    def _make_fake_ue_root(self, base: Path) -> Path:
-        ue_root = base / "FakeUE_5.8"
+    def _make_fake_ue_root(self, base: Path, minor: int = 8) -> Path:
+        ue_root = base / f"FakeUE_5.{minor}"
         version_file = ue_root / "Engine" / "Build" / "Build.version"
         version_file.parent.mkdir(parents=True, exist_ok=True)
-        version_file.write_text('{"MajorVersion": 5, "MinorVersion": 8}\n', encoding="utf-8")
+        version_file.write_text(f'{{"MajorVersion": 5, "MinorVersion": {minor}}}\n', encoding="utf-8")
         return ue_root
 
     def test_resolve_ue_root_requires_arg_or_env(self) -> None:
@@ -60,8 +60,57 @@ class RunUnrealTestsUnitTest(unittest.TestCase):
             self.assertTrue(uproject.is_file())
 
             data = json.loads(uproject.read_text(encoding="utf-8"))
+            self.assertEqual(data["EngineAssociation"], "5.8")
             self.assertEqual(data["AdditionalPluginDirectories"], [repo_dir.resolve().as_posix()])
             self.assertIn({"Name": "OpenSKP", "Enabled": True}, data["Plugins"])
+
+    def test_read_engine_association_and_main_write_59_into_host_uproject(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            ue_58 = self._make_fake_ue_root(base, minor=8)
+            ue_59 = self._make_fake_ue_root(base, minor=9)
+
+            self.assertEqual(runner.read_engine_association(ue_58), "5.8")
+            self.assertEqual(runner.read_engine_association(ue_59), "5.9")
+
+            host_dir = base / "host"
+            report_dir = base / "report"
+
+            def passing_run(cmd: list[str]) -> mock.Mock:
+                (report_dir / "index.json").write_text(
+                    json.dumps({"succeeded": 1, "failed": 0, "notRun": 0}),
+                    encoding="utf-8",
+                )
+                return mock.Mock(returncode=0)
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = runner.main(
+                    [
+                        "--ue-root", str(ue_59),
+                        "--host-dir", str(host_dir),
+                        "--report-dir", str(report_dir),
+                        "--skip-build",
+                    ],
+                    run_cmd_fn=passing_run,
+                )
+            self.assertEqual(rc, 0)
+            uproject_data = json.loads((host_dir / runner.HOST_UPROJECT_NAME).read_text(encoding="utf-8"))
+            self.assertEqual(uproject_data["EngineAssociation"], "5.9")
+
+            # Switching back to 5.8 updates EngineAssociation in place.
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc2 = runner.main(
+                    [
+                        "--ue-root", str(ue_58),
+                        "--host-dir", str(host_dir),
+                        "--report-dir", str(report_dir),
+                        "--skip-build",
+                    ],
+                    run_cmd_fn=passing_run,
+                )
+            self.assertEqual(rc2, 0)
+            uproject_data2 = json.loads((host_dir / runner.HOST_UPROJECT_NAME).read_text(encoding="utf-8"))
+            self.assertEqual(uproject_data2["EngineAssociation"], "5.8")
 
     def test_refuses_nonempty_report_dir_without_marker(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

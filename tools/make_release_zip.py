@@ -2,6 +2,8 @@
 
 Usage:
     python tools/make_release_zip.py
+    python tools/make_release_zip.py --engine-version 5.9
+    python tools/make_release_zip.py --engine-versions 5.8 5.9
     python tools/make_release_zip.py --ref HEAD --output build/OpenSKP-0.1.0-UE5.8.zip
     python tools/make_release_zip.py --verify build/OpenSKP-0.1.0-UE5.8.zip
 
@@ -28,7 +30,8 @@ if str(TOOLS_DIR) not in sys.path:
 import repo_checks
 
 REPO_ROOT = TOOLS_DIR.parent
-DEFAULT_ENGINE_VERSION = "5.8"
+SUPPORTED_ENGINE_VERSIONS = ("5.8", "5.9")
+DEFAULT_ENGINE_VERSION = SUPPORTED_ENGINE_VERSIONS[0]
 
 ARCHIVE_GIT_PATHS = (
     "OpenSKP/OpenSKP.uplugin",
@@ -272,12 +275,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--engine-version",
-        default=DEFAULT_ENGINE_VERSION,
-        help="Unreal Engine minor version label for the default zip filename (default: 5.8)",
+        help="Build one release zip labelled for a single Unreal Engine minor version (e.g. 5.8 or 5.9)",
+    )
+    parser.add_argument(
+        "--engine-versions",
+        nargs="+",
+        help="Build one release zip per listed Unreal Engine minor version (default: 5.8 5.9)",
     )
     parser.add_argument(
         "--output",
-        help="Destination zip path (default: build/OpenSKP-<VersionName>-UE<engine>.zip)",
+        help="Destination zip path for a single zip (default: build/OpenSKP-<VersionName>-UE<engine>.zip)",
     )
     parser.add_argument(
         "--verify",
@@ -294,26 +301,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ok    {args.verify}")
         return 0
 
+    if args.engine_version and args.engine_versions:
+        print("FAIL  Pass either --engine-version or --engine-versions, not both.", file=sys.stderr)
+        return 1
+
     repo_root = Path(args.repo_root).resolve()
     try:
         if args.output:
-            output_path = Path(args.output).resolve()
+            if args.engine_versions and len(args.engine_versions) > 1:
+                raise ValueError("--output can only be used when building a single release zip.")
+            targets = [Path(args.output).resolve()]
         else:
             version_name = read_plugin_version(repo_root=repo_root, git_ref=args.ref)
-            output_path = repo_root / "build" / default_zip_name(version_name, args.engine_version)
+            if args.engine_versions:
+                versions = tuple(args.engine_versions)
+            elif args.engine_version:
+                versions = (args.engine_version,)
+            else:
+                versions = SUPPORTED_ENGINE_VERSIONS
+            targets = [repo_root / "build" / default_zip_name(version_name, ver) for ver in versions]
 
-        created_path, file_count = build_release_zip(
-            output_path,
-            repo_root=repo_root,
-            git_ref=args.ref,
-        )
+        for output_path in targets:
+            created_path, file_count = build_release_zip(
+                output_path,
+                repo_root=repo_root,
+                git_ref=args.ref,
+            )
+            size_kb = created_path.stat().st_size / 1024.0
+            print(f"ok    created {created_path} ({file_count} files, {size_kb:.1f} KB)")
     except ValueError as exc:
         for line in str(exc).splitlines():
             print(f"FAIL  {line}", file=sys.stderr)
         return 1
 
-    size_kb = created_path.stat().st_size / 1024.0
-    print(f"ok    created {created_path} ({file_count} files, {size_kb:.1f} KB)")
     return 0
 
 

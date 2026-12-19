@@ -33,7 +33,7 @@ They run from one command, without clicking through the editor, and write a repo
 UnrealEditor-Cmd.exe <project>.uproject -ExecCmds="Automation RunTests OpenSKP; Quit" -unattended -nopause -nullrhi -nosplash -nosound -ReportExportPath="<report folder>" -abslog="<report folder>/UnrealAutomation.log"
 ```
 
-`tools/run_unreal_tests.py` builds the plugin and runs that command. Pass the Unreal Engine 5.8 folder with `--ue-root` or the `UE_ROOT` environment variable:
+`tools/run_unreal_tests.py` builds the plugin and runs that command. Pass the Unreal Engine (5.8 or 5.9) folder with `--ue-root` or the `UE_ROOT` environment variable:
 
 ```
 python tools/run_unreal_tests.py --ue-root "<UE_ROOT>"

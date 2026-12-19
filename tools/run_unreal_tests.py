@@ -54,7 +54,7 @@ def _default_geteuid() -> int | None:
 
 
 def resolve_ue_root(explicit: str | None, env: Mapping[str, str] | None = None) -> Path:
-    """Resolve the Unreal Engine 5.8 root from --ue-root or UE_ROOT."""
+    """Resolve the Unreal Engine (5.8 or 5.9) root from --ue-root or UE_ROOT."""
     environ = os.environ if env is None else env
     raw = (explicit or "").strip() or environ.get("UE_ROOT", "").strip()
     if not raw:
@@ -69,6 +69,23 @@ def resolve_ue_root(explicit: str | None, env: Mapping[str, str] | None = None) 
             f"Unreal Engine installation not found at '{ue_root}' (missing Engine/Build/Build.version)."
         )
     return ue_root
+
+
+def read_engine_association(ue_root: Path) -> str:
+    """Read MajorVersion.MinorVersion (e.g. '5.8' or '5.9') from Engine/Build/Build.version."""
+    version_file = ue_root / "Engine" / "Build" / "Build.version"
+    try:
+        data = json.loads(version_file.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Could not read Unreal Engine version from '{version_file}': {exc}") from exc
+
+    major = data.get("MajorVersion")
+    minor = data.get("MinorVersion")
+    if not isinstance(major, int) or isinstance(major, bool) or not isinstance(minor, int) or isinstance(minor, bool):
+        raise ValueError(
+            f"Invalid MajorVersion/MinorVersion in '{version_file}'."
+        )
+    return f"{major}.{minor}"
 
 
 def build_script_path(ue_root: Path, system_name: str | None = None) -> Path:
@@ -90,6 +107,7 @@ def validate_ue_environment(
     *,
     skip_build: bool = False,
     build_only: bool = False,
+    engine_association: str | None = None,
     system_name: str | None = None,
     geteuid_fn: Callable[[], int | None] = _default_geteuid,
     is_executable_fn: Callable[[Path], bool] | None = None,
@@ -97,6 +115,7 @@ def validate_ue_environment(
     """Check platform binaries, executable bits, and non-root user on Linux."""
     sys_name = _default_system_name() if system_name is None else system_name
     check_exec = (lambda p: os.access(p, os.X_OK)) if is_executable_fn is None else is_executable_fn
+    engine_label = f"Unreal Engine {engine_association}" if engine_association else "Unreal Engine"
 
     if sys_name == "Linux" and not build_only and geteuid_fn() == 0:
         raise ValueError(
@@ -118,7 +137,7 @@ def validate_ue_environment(
         if not ecmd.is_file():
             raise ValueError(
                 f"UnrealEditor-Cmd binary not found at '{ecmd}' "
-                f"(make sure Unreal Engine 5.8 for {sys_name} is installed)."
+                f"(make sure {engine_label} for {sys_name} is installed)."
             )
         if sys_name == "Linux" and not check_exec(ecmd):
             raise ValueError(
@@ -158,7 +177,12 @@ def clean_stale_cross_platform_build_rules(
     return False
 
 
-def ensure_host_project(host_dir: Path, repo_root: Path = REPO_ROOT) -> Path:
+def ensure_host_project(
+    host_dir: Path,
+    repo_root: Path = REPO_ROOT,
+    *,
+    engine_association: str = "5.8",
+) -> Path:
     """Create or update a minimal host .uproject in build/unreal_host/.
 
     Refuses to modify an existing non-empty directory unless it already holds
@@ -178,7 +202,7 @@ def ensure_host_project(host_dir: Path, repo_root: Path = REPO_ROOT) -> Path:
 
     uproject_data = {
         "FileVersion": 3,
-        "EngineAssociation": "5.8",
+        "EngineAssociation": engine_association,
         "Category": "",
         "Description": "Minimal host project for OpenSKP automation tests.",
         "AdditionalPluginDirectories": [
@@ -333,7 +357,7 @@ def main(
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--ue-root",
-        help="Path to the Unreal Engine 5.8 installation (or set UE_ROOT)",
+        help="Path to the Unreal Engine (5.8 or 5.9) installation (or set UE_ROOT)",
     )
     parser.add_argument(
         "--host-dir",
@@ -366,15 +390,17 @@ def main(
 
     try:
         ue_root = resolve_ue_root(args.ue_root)
+        engine_association = read_engine_association(ue_root)
         if run_cmd_fn is subprocess.run:
             validate_ue_environment(
                 ue_root,
                 skip_build=args.skip_build,
                 build_only=args.build_only,
+                engine_association=engine_association,
                 system_name=sys_name,
             )
         host_dir = Path(args.host_dir).resolve()
-        uproject = ensure_host_project(host_dir)
+        uproject = ensure_host_project(host_dir, engine_association=engine_association)
         report_dir = Path(args.report_dir).resolve()
         if not args.build_only:
             prepare_report_dir(report_dir)

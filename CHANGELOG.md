@@ -2,6 +2,10 @@
 
 What changes for users, newest first.
 
+## Unreleased
+
+- Add Unreal Engine 5.9 support alongside Unreal Engine 5.8 from the same source tree (`ENGINE_MINOR_VERSION` compatibility guards, automatic `EngineAssociation` detection in `tools/run_unreal_tests.py`, and per-version release zips in `tools/make_release_zip.py`).
+
 ## 0.1.0 - 2026-12-16
 
 The first release, a preview for Unreal Engine 5.8.
