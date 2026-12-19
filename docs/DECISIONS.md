@@ -19,7 +19,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 | D-04 | 0.1 is import only | Decided |
 | D-05 | OpenSKP C++ pinned to 1.10.0, never edited here | Decided |
 | D-06 | Two layers: `OpenSKPCore` without Unreal, `OpenSKPImporter` with it | Decided |
-| D-07 | One Unreal version for 0.1: Unreal Engine 5.8 | Decided |
+| D-07 | Unreal Engine 5.8 and 5.9 from one source tree | Decided |
 | D-08 | Interchange as the import system | Decided |
 | D-09 | Unreal (X, Y, Z) cm = SketchUp (x, −y, z) inches × 2.54 | Decided |
 | D-10 | Import front and back triangles as given; never flip or recompute | Decided |
@@ -48,7 +48,7 @@ Only D-01 to D-03 are Fixed. Everything else can change when there is a reason.
 
 **D-06 Two layers.** Starting the Unreal Editor to run a test takes minutes. Code that does not need Unreal can be tested in seconds, by the developer, by an AI agent, by the reviewers who have no Unreal, and by GitHub for almost no cost. Units, axes, triangle order and naming are exactly the things that go wrong, and none of them needs Unreal. The spike ([report](reports/spike.md)) built the same `OpenSKPCore` folder with Unreal's build tool and with CMake, unchanged; the three rules that keep that working are in SPEC section 3.
 
-**D-07 Unreal Engine 5.8.** Each engine version supported means the tests run again on it. For 0.1, one version: 5.8, the one the developer works with. Epic describes 5.8 as the last planned major release of Unreal Engine 5, so it should stay current for a long time. Older 5.x versions can follow after 0.1 if users ask.
+**D-07 Unreal Engine 5.8 and 5.9.** Each engine version supported means the tests run again on it. For 0.1, one version was supported: 5.8. For 0.2 and Fab (which requires the newest Unreal release), both 5.8 and 5.9 are built and tested from one source tree, using `ENGINE_MINOR_VERSION` where engine APIs differ (and keeping the six parent materials in `OpenSKP/Content/Materials/` saved in 5.8 so both versions open them). Unreal 5.7 and older are not supported. *Changed 2026-12-19: added 5.9 alongside 5.8 (#8).*
 
 **D-08 Interchange.** It is the engine's current import system, the glTF importer is built on it and is a close model for ours, and it has reimport. The spike ([report](reports/spike.md)) built a working Interchange translator that imports the garden model exactly, in 0.34 s, with no temporary files. Everything 0.1 needs (meshes, Material Instances, textures, actor layers, visibility, reimport of assets) is in Interchange's own nodes. Datasmith would need extra plugins enabled in every user's project, adds its own runtime classes to the actors, and adds numbers to repeated actor labels; Epic's own recent importer work is on Interchange.
 
@@ -100,3 +100,4 @@ When a decision changes, add a line here: date, ID, what changed, and where it w
 | 2026-12-07 | D-17, SPEC 6 | Colour factor on textured materials: `(1, 1, 1, alpha)` when not colorized, converted linear colour when `colorized` is true (`base_color_srgb` keeps the library value) | Textures |
 | 2026-12-08 | D-16, SPEC 9 | Persistent visibility across level save/reload (`bHiddenEd`, `bHidden`, and `ULayer` visibility saved on `ULevel` asset user data) with editor and game unhide rules | Tags and hidden things |
 | 2026-12-16 | D-05 | OpenSKP C++ raised from 1.8.0 to 1.10.0 (tag `cpp-v1.10.0`); separate `ThirdParty/stb/` removed now that OpenSKP ships `third_party/stb/` (`openskp#833`) | OpenSKP 1.10.0 upgrade |
+| 2026-12-19 | D-07 | Added Unreal Engine 5.9 alongside 5.8 from one source tree (`ENGINE_MINOR_VERSION` guards; parent materials kept saved in 5.8) | #8 |

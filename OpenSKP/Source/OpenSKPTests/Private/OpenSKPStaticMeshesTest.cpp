@@ -30,6 +30,7 @@
 #include "OpenSKPImporterModule.h"
 #include "OpenSKPPipeline.h"
 #include "OpenSKPTranslator.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "StaticMeshAttributes.h"
@@ -556,7 +557,11 @@ bool FOpenSKPPipelineRegistrationTest::RunTest(const FString& Parameters)
 			MeshNode->InitializeNode(MeshUid, MeshName, EInterchangeNodeContainerType::TranslatedAsset);
 			NodeContainer->AddNode(MeshNode);
 			MeshNode->SetPayLoadKey(FString::FromInt(MeshIdx), EInterchangeMeshPayLoadType::STATIC);
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 9
+			// UE 5.9 deprecated UInterchangeMeshNode::SetSkinnedMesh: static vs skinned mesh is
+			// determined by whether UInterchangeMeshBaseNode::SkeletonDependencyUid is set.
 			MeshNode->SetSkinnedMesh(false);
+#endif
 			MeshNodes.Add(MeshNode);
 		}
 		for (int32 PlacementIdx = 0; PlacementIdx < 99; ++PlacementIdx)

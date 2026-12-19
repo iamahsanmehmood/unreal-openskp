@@ -21,7 +21,7 @@ There are two ways in, as for Unreal's own glTF import (**Decided, D-19**):
 | Uses **File → Import Into Level** | The assets, and the placed scene in the open level under one root actor |
 | Drags the file into the Content Browser, or uses **Import** there | The assets only: one mesh per component, never one per placement |
 
-0.1 targets Unreal Engine 5.8 (D-07). Windows 11 is tested by the project. Linux is part of 0.1 too: the core is tested on Linux on every PR, and the editor part is tested by Linux users until a report confirms it (D-11).
+The plugin targets Unreal Engine 5.8 and 5.9 from one source tree (D-07). Windows 11 is tested by the project. Linux is included too: the core is tested on Linux on every PR, and the editor part is tested by Linux users until a report confirms it (D-11).
 
 ## 2. Scope
 
@@ -241,7 +241,7 @@ Nothing is thrown away because it is hidden. Visibility uses saved flags so hidd
 | --- | --- | --- | --- |
 | Hidden instance (`hidden`) | `bHiddenEd` (with session visibility initialized hidden) and `bHidden` (**Actor Hidden In Game**) on the actor | Click the eye icon in the Outliner (and clear `bHiddenEd` in Details so it stays visible after reopening the level) | Clear **Actor Hidden In Game** in the Details panel |
 | Child of a hidden group (or of a group on a switched-off tag) | `bHiddenEd` and `bHidden` (**Actor Hidden In Game**) on the child actor, because Unreal does not pass a parent actor's visibility down to attached child actors | Click the eye icon in the Outliner (and clear `bHiddenEd` in Details so it stays visible after reopening the level) | Clear **Actor Hidden In Game** in the Details panel |
-| Actor on a switched-off tag (`layer_hidden`) | Layer visibility (`ULayer`, saved in `ULevel` asset user data for imported layers because `UWorld::Layers` is transient in Unreal 5.8) and `bHidden` (**Actor Hidden In Game**) on the actor | Switch the Layer on in the Layers panel | Clear **Actor Hidden In Game** in the Details panel |
+| Actor on a switched-off tag (`layer_hidden`) | Layer visibility (`ULayer`, saved in `ULevel` asset user data for imported layers because `UWorld::Layers` is transient in Unreal 5.8/5.9) and `bHidden` (**Actor Hidden In Game**) on the actor | Switch the Layer on in the Layers panel | Clear **Actor Hidden In Game** in the Details panel |
 
 Tags with no actors on them do not appear in the Layers panel in 0.1.
 

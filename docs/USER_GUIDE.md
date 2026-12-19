@@ -1,36 +1,36 @@
 # User Guide
 
-OpenSKP lets you import SketchUp (`.skp`) files directly into the Unreal Engine 5.8 Editor. SketchUp does not need to be installed on your computer.
+OpenSKP lets you import SketchUp (`.skp`) files directly into the Unreal Engine 5.8 and 5.9 Editor. SketchUp does not need to be installed on your computer.
 
 ## Requirements
 
-- **Unreal Engine:** 5.8 (`5.8.x`)
+- **Unreal Engine:** 5.8 (`5.8.x`) or 5.9 (`5.9.x`)
 - **Operating system:**
-  - **Windows 11 (`x64`):** tested in Unreal Engine 5.8 by the project.
+  - **Windows 11 (`x64`):** tested in Unreal Engine 5.8 and 5.9 by the project.
   - **Linux (`x86_64`):** included in `0.1`; the engine-free core is built and tested on Linux on every PR, while **the Unreal Editor part is not yet confirmed on Linux** (see [Linux](#linux) below).
 - **SketchUp file versions:** SketchUp 3 through SketchUp 2027 (read directly through OpenSKP 1.10.0)
 - **Built-in Unreal plugins:** `Interchange` and `InterchangeEditor` (enabled automatically when `OpenSKP` is enabled)
 
 ## Install
 
-The `0.1` release archive (`OpenSKP-0.1.0-UE5.8.zip`) ships as plugin source without precompiled binaries, so Unreal Engine compiles it once the first time you enable it. On Windows this requires Visual Studio 2022 or newer with the **Desktop development with C++** (or **Game development with C++**) workload; on Linux Unreal uses its bundled Clang toolchain.
+The release archives (`OpenSKP-<version>-UE5.8.zip` and `OpenSKP-<version>-UE5.9.zip`) ship as plugin source without precompiled binaries, so Unreal Engine compiles it once the first time you enable it. On Windows this requires Visual Studio 2022 or newer with the **Desktop development with C++** (or **Game development with C++**) workload — on Unreal 5.9, make sure a supported MSVC toolchain such as **MSVC Build Tools v14.50 for x64/x86** is installed (UE 5.9's UnrealBuildTool bans MSVC 14.51). On Linux Unreal uses its bundled Clang toolchain.
 
 1. Close the Unreal Editor if your project is open.
-2. Download and extract `OpenSKP-0.1.0-UE5.8.zip` (or clone this repository) and place the `OpenSKP` folder inside your Unreal project's `Plugins` folder so that this file exists:
+2. Download and extract the release zip matching your Unreal version (or clone this repository) and place the `OpenSKP` folder inside your Unreal project's `Plugins` folder so that this file exists:
    ```text
    <YourProject>/Plugins/OpenSKP/OpenSKP.uplugin
    ```
    If your project does not have a `Plugins` folder next to its `.uproject` file yet, create one. You can either extract the zip directly into `<YourProject>/Plugins/` or extract it elsewhere and copy only the `OpenSKP` folder in.
-3. Open `<YourProject>.uproject` in Unreal Engine 5.8, go to **Edit → Plugins**, look under **Importers**, enable **OpenSKP**, and click **Restart Now**.
+3. Open `<YourProject>.uproject` in Unreal Engine 5.8 or 5.9, go to **Edit → Plugins**, look under **Importers**, enable **OpenSKP**, and click **Restart Now**.
 4. When Unreal restarts, accept the prompt to build the `OpenSKP` modules (**Yes**). The first compile takes a few minutes; afterwards the plugin opens normally without rebuilding unless you upgrade Unreal.
    - If you prefer to compile from a terminal before opening the editor (make sure `OpenSKP` is enabled in `<YourProject>.uproject` or pass `-Plugin=` as below):
      - **Windows:**
        ```powershell
-       "<UE_5.8>\Engine\Build\BatchFiles\Build.bat" UnrealEditor Win64 Development -Project="<YourProject>.uproject" -Plugin="<YourProject>\Plugins\OpenSKP\OpenSKP.uplugin" -WaitMutex -NoHotReload
+       "<UE_ROOT>\Engine\Build\BatchFiles\Build.bat" UnrealEditor Win64 Development -Project="<YourProject>.uproject" -Plugin="<YourProject>\Plugins\OpenSKP\OpenSKP.uplugin" -WaitMutex -NoHotReload
        ```
      - **Linux:**
        ```bash
-       "<UE_5.8>/Engine/Build/BatchFiles/Linux/Build.sh" UnrealEditor Linux Development -Project="<YourProject>.uproject" -Plugin="<YourProject>/Plugins/OpenSKP/OpenSKP.uplugin" -WaitMutex -NoHotReload
+       "<UE_ROOT>/Engine/Build/BatchFiles/Linux/Build.sh" UnrealEditor Linux Development -Project="<YourProject>.uproject" -Plugin="<YourProject>/Plugins/OpenSKP/OpenSKP.uplugin" -WaitMutex -NoHotReload
        ```
 5. After the editor opens, check **Edit → Plugins → Importers** to confirm **OpenSKP** is enabled (this also enables Unreal's built-in `Interchange` and `InterchangeEditor` plugins automatically).
 
@@ -109,12 +109,12 @@ Importing `garden_studio.skp` into `/Game/Imports` organises its assets under on
 
 Linux is part of `0.1` (`D-11`). On every pull request, GitHub builds and tests the engine-free `OpenSKPCore` module on Linux — both with GCC and with Clang, `-stdlib=libc++`, and `-fvisibility=hidden` (matching how Unreal Engine builds plugins on Linux) — and verifies that every `#include "..."` matches its file's exact letter case.
 
-**The Unreal Editor part is not yet confirmed on Linux.** Nobody on the project currently has Unreal Engine 5.8 installed on Linux, so we ask Linux users with Unreal Engine 5.8 to run the automated test suite and send in the report.
+**The Unreal Editor part is not yet confirmed on Linux.** Nobody on the project currently has Unreal Engine 5.8 or 5.9 installed on Linux, so we ask Linux users with Unreal Engine 5.8 or 5.9 to run the automated test suite and send in the report.
 
 From a clone of this repository (run as a normal non-root user; no display or GPU is needed because the tests run with `-nullrhi`), **one command** compiles the plugin and runs all Level 2 Unreal automation tests:
 
 ```bash
-python3 tools/run_unreal_tests.py --ue-root "<UE_5.8>"
+python3 tools/run_unreal_tests.py --ue-root "<UE_ROOT>"
 ```
 
 (Optional) To also run the standalone Level 1 C++ core tests first:
@@ -130,7 +130,7 @@ ctest --test-dir core-tests/build --output-on-failure
 ## Known limits in 0.1
 
 - **Editor import only:** `0.1` imports `.skp` files in the Unreal Editor. Exporting from Unreal to `.skp` and loading `.skp` files at game runtime are not part of `0.1`.
-- **Platforms and engine version:** Targets **Unreal Engine 5.8** on **Windows 11** and **Linux** (with the Unreal Editor part on Linux awaiting user confirmation as noted above). macOS and older Unreal 5.x releases are not included in `0.1`.
+- **Platforms and engine version:** Targets **Unreal Engine 5.8 and 5.9** on **Windows 11** and **Linux** (with the Unreal Editor part on Linux awaiting user confirmation as noted above). macOS and Unreal 5.7 and older are not supported.
 - **Placed actors on reimport:** Re-running **Import Into Level…** updates the Static Mesh, Material Instance, and Texture assets in place and spawns a new actor tree. Updating already-placed level actors in place is planned for `0.2`.
 - **Removed items and same-named files:** If you delete a component, material, or texture in SketchUp and reimport, Unreal keeps the previously created asset in the folder rather than deleting it. Importing two different `.skp` files that have the same file name into the same Content Browser folder shares `<FileName>/` and updates any assets whose names match (matching Unreal's FBX import behaviour).
 - **SketchUp features not imported in `0.1`:**

@@ -33,6 +33,7 @@
 #include "OpenSKPCore/ImportPlan.h"
 #include "OpenSKPPipeline.h"
 #include "OpenSKPTranslator.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "StaticMeshAttributes.h"
@@ -519,7 +520,13 @@ bool FOpenSKPGardenStudioTexturesTest::RunTest(const FString& Parameters)
 				{
 					continue;
 				}
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 9
+				// UE 5.9 deprecated FMeshDescription::GetPolygonVertexInstances in favour of
+				// GetPolygonPerimeterVertexInstances / GetPolygonTriangulationVertexInstances.
+				for (const FVertexInstanceID InstID : MeshDesc->GetPolygonPerimeterVertexInstances(PolyID))
+#else
 				for (const FVertexInstanceID InstID : MeshDesc->GetPolygonVertexInstances(PolyID))
+#endif
 				{
 					const FVector3f Pos = Positions[MeshDesc->GetVertexInstanceVertex(InstID)];
 					const FVector2f UV = UVs.Get(InstID, 0);

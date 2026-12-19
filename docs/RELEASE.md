@@ -15,7 +15,7 @@ The steps for a new version, for the maintainers. `X.Y.Z` stands for the version
 
 ## 3. The zip
 
-Build it from the merged commit with `python tools/make_release_zip.py`. It is made from a clean `git archive` and holds only:
+Build the zips from the merged commit with `python tools/make_release_zip.py` (makes one zip per supported Unreal version, `UE5.8` and `UE5.9`, or pass `--engine-version 5.8` / `5.9` for one). Each zip is made from a clean `git archive` and holds only:
 
 - `OpenSKP/OpenSKP.uplugin`
 - `OpenSKP/Content/Materials/*.uasset`
@@ -34,4 +34,4 @@ The tool stops with an error if anything else, a build folder or a personal path
 
 ## Linux
 
-The editor part is not yet confirmed on Linux (D-11). When the first full, passing [Linux test report](../.github/ISSUE_TEMPLATE/linux-test-report.md) arrives, link it from `README.md` and the user guide. If none has arrived by about the middle of January 2027, the maintainers install Unreal Engine 5.8 for Linux and run the level 2 tests themselves.
+The editor part is not yet confirmed on Linux (D-11). When the first full, passing [Linux test report](../.github/ISSUE_TEMPLATE/linux-test-report.md) arrives, link it from `README.md` and the user guide. If none has arrived by about the middle of January 2027, the maintainers install Unreal Engine 5.8 or 5.9 for Linux and run the level 2 tests themselves.
