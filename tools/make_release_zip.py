@@ -1,4 +1,4 @@
-"""Build and validate the clean source plugin release zip from git archive.
+"""Build and validate clean source plugin release zips and Fab packages from git archive.
 
 Usage:
     python tools/make_release_zip.py
@@ -6,16 +6,24 @@ Usage:
     python tools/make_release_zip.py --engine-versions 5.8 5.9
     python tools/make_release_zip.py --ref HEAD --output build/OpenSKP-0.1.0-UE5.8.zip
     python tools/make_release_zip.py --verify build/OpenSKP-0.1.0-UE5.8.zip
+    python tools/make_release_zip.py --fab
+    python tools/make_release_zip.py --fab --engine-version 5.9
+    python tools/make_release_zip.py --verify-fab build/OpenSKP-0.1.0-UE5.9-Fab.zip
 
-Includes only the files listed in docs/RELEASE.md section 3 and fails if any
-build output directory (Binaries/, Intermediate/, Saved/, DerivedDataCache/),
-compiled binary, unexpected file, or embedded personal/local path is present.
+GitHub source zips include only the files listed in docs/RELEASE.md section 3.
+Fab packages (--fab) create both a clean plugin folder under build/fab/UE<ver>/OpenSKP/
+and a validated zip build/OpenSKP-<ver>-UE<ver>-Fab.zip following Fab technical
+requirements (4.2.2, 4.3.6, 4.3.7.3): EngineVersion set per Unreal version, OpenSKPTests
+excluded, Config/FilterPlugin.ini and Resources/Icon128.png included, copyright headers
+checked on all plugin-owned code, and all archive paths <= 170 characters.
 """
 from __future__ import annotations
 
 import argparse
 import io
 import json
+import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -32,9 +40,13 @@ import repo_checks
 REPO_ROOT = TOOLS_DIR.parent
 SUPPORTED_ENGINE_VERSIONS = ("5.8", "5.9")
 DEFAULT_ENGINE_VERSION = SUPPORTED_ENGINE_VERSIONS[0]
+FAB_MAX_PATH_LENGTH = 170
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 ARCHIVE_GIT_PATHS = (
     "OpenSKP/OpenSKP.uplugin",
+    "OpenSKP/Config/FilterPlugin.ini",
+    "OpenSKP/Resources/Icon128.png",
     "OpenSKP/Content/Materials",
     "OpenSKP/Source",
     "LICENSE",
@@ -46,6 +58,8 @@ ARCHIVE_GIT_PATHS = (
 ALLOWED_EXACT_PATHS = frozenset(
     {
         "OpenSKP/OpenSKP.uplugin",
+        "OpenSKP/Config/FilterPlugin.ini",
+        "OpenSKP/Resources/Icon128.png",
         "LICENSE",
         "README.md",
         "CHANGELOG.md",
@@ -62,9 +76,24 @@ ALLOWED_SOURCE_SUBDIRS = frozenset(
     }
 )
 
-REQUIRED_EXACT_PATHS = frozenset(
+FAB_ALLOWED_EXACT_PATHS = frozenset(
     {
         "OpenSKP/OpenSKP.uplugin",
+        "OpenSKP/Config/FilterPlugin.ini",
+        "OpenSKP/Resources/Icon128.png",
+    }
+)
+
+FAB_ALLOWED_SOURCE_SUBDIRS = frozenset(
+    {
+        "OpenSKPCore",
+        "OpenSKPImporter",
+        "ThirdParty",
+    }
+)
+
+REQUIRED_MATERIAL_PATHS = frozenset(
+    {
         "OpenSKP/Content/Materials/M_OpenSKP_Opaque.uasset",
         "OpenSKP/Content/Materials/M_OpenSKP_Opaque_TwoSided.uasset",
         "OpenSKP/Content/Materials/M_OpenSKP_Masked.uasset",
@@ -72,12 +101,30 @@ REQUIRED_EXACT_PATHS = frozenset(
         "OpenSKP/Content/Materials/M_OpenSKP_Translucent.uasset",
         "OpenSKP/Content/Materials/M_OpenSKP_Translucent_TwoSided.uasset",
         "OpenSKP/Content/Materials/T_OpenSKP_White.uasset",
+    }
+)
+
+REQUIRED_EXACT_PATHS = frozenset(
+    {
+        "OpenSKP/OpenSKP.uplugin",
+        "OpenSKP/Config/FilterPlugin.ini",
+        "OpenSKP/Resources/Icon128.png",
         "LICENSE",
         "README.md",
         "CHANGELOG.md",
         "docs/USER_GUIDE.md",
     }
-)
+) | REQUIRED_MATERIAL_PATHS
+
+FAB_REQUIRED_EXACT_PATHS = frozenset(
+    {
+        "OpenSKP/OpenSKP.uplugin",
+        "OpenSKP/Config/FilterPlugin.ini",
+        "OpenSKP/Resources/Icon128.png",
+        "OpenSKP/Source/ThirdParty/openskp/LICENSE",
+        "OpenSKP/Source/ThirdParty/miniz/LICENSE",
+    }
+) | REQUIRED_MATERIAL_PATHS
 
 FORBIDDEN_FOLDERS = frozenset(repo_checks.BUILD_FOLDERS)
 FORBIDDEN_SUFFIXES = frozenset(repo_checks.BINARY_SUFFIXES)
@@ -105,6 +152,28 @@ def default_zip_name(version_name: str, engine_version: str = DEFAULT_ENGINE_VER
     return f"OpenSKP-{version_name}-UE{engine_version}.zip"
 
 
+def default_fab_zip_name(version_name: str, engine_version: str = DEFAULT_ENGINE_VERSION) -> str:
+    return f"OpenSKP-{version_name}-UE{engine_version}-Fab.zip"
+
+
+def normalize_fab_engine_version(engine_version: str) -> str:
+    """Convert '5.8' or '5.9' to Fab's X.Y.0 EngineVersion format (Fab 4.3.6.a)."""
+    cleaned = engine_version.strip()
+    parts = cleaned.split(".")
+    if len(parts) == 2 and all(p.isdigit() for p in parts):
+        return f"{parts[0]}.{parts[1]}.0"
+    if len(parts) == 3 and all(p.isdigit() for p in parts):
+        return cleaned
+    raise ValueError(f"Invalid Unreal Engine version '{engine_version}' (expected e.g. '5.8' or '5.9').")
+
+
+def _png_dimensions(raw: bytes) -> tuple[int, int] | None:
+    if len(raw) < 24 or raw[:8] != PNG_SIGNATURE or raw[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", raw[16:24])
+    return int(width), int(height)
+
+
 def is_allowed_release_path(rel_posix: str) -> bool:
     """Return True iff rel_posix belongs to the docs/RELEASE.md section 3 allowlist."""
     if rel_posix in ALLOWED_EXACT_PATHS:
@@ -125,8 +194,34 @@ def is_allowed_release_path(rel_posix: str) -> bool:
     return False
 
 
-def validate_archive_entries(entries: Mapping[str, bytes]) -> list[str]:
-    """Validate normalized archive entries against docs/RELEASE.md section 3 and privacy rules."""
+def is_allowed_fab_path(rel_posix: str) -> bool:
+    """Return True iff rel_posix belongs to the Fab plugin package allowlist."""
+    if rel_posix in FAB_ALLOWED_EXACT_PATHS:
+        return True
+    parts = PurePosixPath(rel_posix).parts
+    if (
+        len(parts) == 4
+        and parts[:3] == ("OpenSKP", "Content", "Materials")
+        and parts[3].lower().endswith(".uasset")
+    ):
+        return True
+    if (
+        len(parts) >= 4
+        and parts[:2] == ("OpenSKP", "Source")
+        and parts[2] in FAB_ALLOWED_SOURCE_SUBDIRS
+    ):
+        return True
+    return False
+
+
+def _validate_common_entries(
+    entries: Mapping[str, bytes],
+    *,
+    allow_fn,
+    allowlist_desc: str,
+    required_paths: frozenset[str],
+    required_source_subdirs: frozenset[str],
+) -> list[str]:
     problems: list[str] = []
     seen_lower: dict[str, str] = {}
     present_source_subdirs: set[str] = set()
@@ -157,8 +252,8 @@ def validate_archive_entries(entries: Mapping[str, bytes]) -> list[str]:
             problems.append(f"{raw_path}: forbidden compiled binary")
             continue
 
-        if not is_allowed_release_path(raw_path):
-            problems.append(f"{raw_path}: not in docs/RELEASE.md section 3 release allowlist")
+        if not allow_fn(raw_path):
+            problems.append(f"{raw_path}: not in {allowlist_desc}")
             continue
 
         if len(parts) >= 4 and parts[:2] == ("OpenSKP", "Source"):
@@ -168,15 +263,163 @@ def validate_archive_entries(entries: Mapping[str, bytes]) -> list[str]:
         if leaked:
             problems.append(f"{raw_path}: contains personal/local path ({leaked[0][:80]})")
 
-    for required in sorted(REQUIRED_EXACT_PATHS):
+    for required in sorted(required_paths):
         if required not in entries:
             problems.append(f"{required}: missing required release file")
 
-    for subdir in sorted(ALLOWED_SOURCE_SUBDIRS):
+    for subdir in sorted(required_source_subdirs):
         if subdir not in present_source_subdirs:
             problems.append(f"OpenSKP/Source/{subdir}/: missing required source directory")
 
     return problems
+
+
+def validate_archive_entries(entries: Mapping[str, bytes]) -> list[str]:
+    """Validate normalized archive entries against docs/RELEASE.md section 3 and privacy rules."""
+    return _validate_common_entries(
+        entries,
+        allow_fn=is_allowed_release_path,
+        allowlist_desc="docs/RELEASE.md section 3 release allowlist",
+        required_paths=REQUIRED_EXACT_PATHS,
+        required_source_subdirs=ALLOWED_SOURCE_SUBDIRS,
+    )
+
+
+def validate_fab_entries(
+    entries: Mapping[str, bytes],
+    *,
+    expected_engine_version: str | None = None,
+) -> list[str]:
+    """Validate Fab package entries against Fab technical requirements (4.2.2, 4.3.6, 4.3.7.3)."""
+    problems = _validate_common_entries(
+        entries,
+        allow_fn=is_allowed_fab_path,
+        allowlist_desc="Fab plugin package allowlist",
+        required_paths=FAB_REQUIRED_EXACT_PATHS,
+        required_source_subdirs=FAB_ALLOWED_SOURCE_SUBDIRS,
+    )
+
+    for rel_path, raw in sorted(entries.items()):
+        if len(rel_path) > FAB_MAX_PATH_LENGTH:
+            problems.append(
+                f"{rel_path}: path length {len(rel_path)} exceeds Fab {FAB_MAX_PATH_LENGTH}-char limit (4.3.7.3.c)"
+            )
+        parts = PurePosixPath(rel_path).parts
+        if (
+            len(parts) >= 4
+            and parts[:2] == ("OpenSKP", "Source")
+            and parts[2] in ("OpenSKPCore", "OpenSKPImporter")
+            and PurePosixPath(rel_path).suffix.lower() in repo_checks.COPYRIGHT_SUFFIXES
+        ):
+            lines = raw.decode("utf-8-sig", errors="replace").splitlines()
+            first = lines[0].strip() if lines else ""
+            if first != repo_checks.COPYRIGHT_HEADER:
+                problems.append(
+                    f"{rel_path}: missing required Fab copyright header on line 1 (4.3.6.1.b)"
+                )
+
+    icon_bytes = entries.get("OpenSKP/Resources/Icon128.png")
+    if icon_bytes is not None:
+        dims = _png_dimensions(icon_bytes)
+        if dims != (128, 128):
+            problems.append(
+                f"OpenSKP/Resources/Icon128.png: expected 128x128 PNG icon, got {dims}"
+            )
+
+    uplugin_bytes = entries.get("OpenSKP/OpenSKP.uplugin")
+    if uplugin_bytes is not None:
+        try:
+            uplugin = json.loads(uplugin_bytes.decode("utf-8-sig"))
+        except json.JSONDecodeError as exc:
+            problems.append(f"OpenSKP/OpenSKP.uplugin: invalid JSON ({exc})")
+        else:
+            eng_ver = str(uplugin.get("EngineVersion", "")).strip()
+            if not eng_ver:
+                problems.append("OpenSKP/OpenSKP.uplugin: missing EngineVersion for Fab (4.3.6.a)")
+            elif expected_engine_version is not None:
+                want = normalize_fab_engine_version(expected_engine_version)
+                if eng_ver != want:
+                    problems.append(
+                        f"OpenSKP/OpenSKP.uplugin: EngineVersion is '{eng_ver}', expected '{want}'"
+                    )
+            if "FabURL" not in uplugin:
+                problems.append("OpenSKP/OpenSKP.uplugin: missing FabURL key (4.3.6.c)")
+            if not str(uplugin.get("SupportURL", "")).strip():
+                problems.append("OpenSKP/OpenSKP.uplugin: missing SupportURL")
+
+            modules = uplugin.get("Modules", [])
+            if not isinstance(modules, list) or not modules:
+                problems.append("OpenSKP/OpenSKP.uplugin: Modules list is empty")
+            else:
+                mod_names = [m.get("Name") for m in modules if isinstance(m, dict)]
+                if "OpenSKPTests" in mod_names:
+                    problems.append(
+                        "OpenSKP/OpenSKP.uplugin: OpenSKPTests module must be excluded from Fab package"
+                    )
+                for mod in modules:
+                    if not isinstance(mod, dict):
+                        continue
+                    allow_list = mod.get("PlatformAllowList")
+                    if not isinstance(allow_list, list) or not allow_list:
+                        problems.append(
+                            f"OpenSKP/OpenSKP.uplugin: module '{mod.get('Name', '?')}' "
+                            f"missing PlatformAllowList (4.3.6.b)"
+                        )
+
+    return problems
+
+
+def prepare_fab_entries(
+    entries: Mapping[str, bytes],
+    modes: Mapping[str, int],
+    *,
+    engine_version: str,
+    fab_url: str | None = None,
+) -> tuple[dict[str, bytes], dict[str, int]]:
+    """Transform clean git-archive entries into a version-pinned Fab plugin entry map."""
+    fab_engine_version = normalize_fab_engine_version(engine_version)
+    fab_entries: dict[str, bytes] = {}
+    fab_modes: dict[str, int] = {}
+
+    for rel_path, content in entries.items():
+        if not is_allowed_fab_path(rel_path):
+            continue
+        fab_entries[rel_path] = content
+        fab_modes[rel_path] = modes.get(rel_path, 0o644) or 0o644
+
+    raw_uplugin = fab_entries.get("OpenSKP/OpenSKP.uplugin")
+    if raw_uplugin is not None:
+        data = json.loads(raw_uplugin.decode("utf-8-sig"))
+        updated: dict[str, object] = {}
+        inserted_engine_ver = False
+        for key, value in data.items():
+            if key == "EngineVersion":
+                updated[key] = fab_engine_version
+                inserted_engine_ver = True
+                continue
+            updated[key] = value
+            if key == "VersionName" and not inserted_engine_ver:
+                updated["EngineVersion"] = fab_engine_version
+                inserted_engine_ver = True
+        if not inserted_engine_ver:
+            updated["EngineVersion"] = fab_engine_version
+
+        if fab_url is not None:
+            updated["FabURL"] = fab_url
+        elif "FabURL" not in updated:
+            updated["FabURL"] = ""
+
+        if isinstance(updated.get("Modules"), list):
+            updated["Modules"] = [
+                m for m in updated["Modules"]
+                if not (isinstance(m, dict) and m.get("Name") == "OpenSKPTests")
+            ]
+
+        fab_entries["OpenSKP/OpenSKP.uplugin"] = (
+            json.dumps(updated, indent="\t", ensure_ascii=False) + "\n"
+        ).encode("utf-8")
+
+    return fab_entries, fab_modes
 
 
 def export_git_archive_entries(
@@ -209,31 +452,40 @@ def export_git_archive_entries(
     return entries, modes
 
 
-def verify_release_zip(zip_path: Path) -> list[str]:
-    """Read an existing release zip and validate every entry inside it."""
+def _read_zip_entries(zip_path: Path) -> tuple[dict[str, bytes] | None, list[str]]:
     if not zip_path.is_file():
-        return [f"{zip_path}: archive file does not exist"]
+        return None, [f"{zip_path}: archive file does not exist"]
     entries: dict[str, bytes] = {}
     with zipfile.ZipFile(zip_path, mode="r") as zf:
         for info in zf.infolist():
             if info.is_dir():
                 continue
             entries[info.filename] = zf.read(info.filename)
+    return entries, []
+
+
+def verify_release_zip(zip_path: Path) -> list[str]:
+    """Read an existing GitHub release zip and validate every entry inside it."""
+    entries, errs = _read_zip_entries(zip_path)
+    if errs or entries is None:
+        return errs
     return validate_archive_entries(entries)
 
 
-def build_release_zip(
-    output_path: Path,
-    *,
-    repo_root: Path = REPO_ROOT,
-    git_ref: str = "HEAD",
-) -> tuple[Path, int]:
-    """Create a validated release zip from git archive; raise ValueError on any check failure."""
-    entries, modes = export_git_archive_entries(repo_root=repo_root, git_ref=git_ref)
-    problems = validate_archive_entries(entries)
-    if problems:
-        raise ValueError("\n".join(problems))
+def verify_fab_zip(zip_path: Path, *, expected_engine_version: str | None = None) -> list[str]:
+    """Read an existing Fab package zip and validate every Fab requirement."""
+    entries, errs = _read_zip_entries(zip_path)
+    if errs or entries is None:
+        return errs
+    return validate_fab_entries(entries, expected_engine_version=expected_engine_version)
 
+
+def _write_deterministic_zip(
+    output_path: Path,
+    entries: Mapping[str, bytes],
+    modes: Mapping[str, int],
+    verify_fn,
+) -> tuple[Path, int]:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = output_path.with_name(output_path.name + ".tmp")
     if tmp_path.exists():
@@ -248,7 +500,7 @@ def build_release_zip(
                 info.external_attr = (mode & 0o777) << 16
                 zf.writestr(info, entries[rel_path])
 
-        verify_problems = verify_release_zip(tmp_path)
+        verify_problems = verify_fn(tmp_path)
         if verify_problems:
             raise ValueError("\n".join(verify_problems))
 
@@ -259,6 +511,68 @@ def build_release_zip(
         raise
 
     return output_path, len(entries)
+
+
+def build_release_zip(
+    output_path: Path,
+    *,
+    repo_root: Path = REPO_ROOT,
+    git_ref: str = "HEAD",
+) -> tuple[Path, int]:
+    """Create a validated GitHub source release zip from git archive."""
+    entries, modes = export_git_archive_entries(repo_root=repo_root, git_ref=git_ref)
+    problems = validate_archive_entries(entries)
+    if problems:
+        raise ValueError("\n".join(problems))
+    return _write_deterministic_zip(output_path, entries, modes, verify_release_zip)
+
+
+def build_fab_package(
+    output_zip: Path,
+    *,
+    engine_version: str,
+    fab_folder_root: Path | None = None,
+    fab_url: str | None = None,
+    repo_root: Path = REPO_ROOT,
+    git_ref: str = "HEAD",
+) -> tuple[Path, Path | None, int]:
+    """Create a validated Fab zip and (optionally) unpacked OpenSKP/ folder for RunUAT BuildPlugin."""
+    raw_entries, raw_modes = export_git_archive_entries(repo_root=repo_root, git_ref=git_ref)
+    fab_entries, fab_modes = prepare_fab_entries(
+        raw_entries,
+        raw_modes,
+        engine_version=engine_version,
+        fab_url=fab_url,
+    )
+    problems = validate_fab_entries(fab_entries, expected_engine_version=engine_version)
+    if problems:
+        raise ValueError("\n".join(problems))
+
+    created_zip, count = _write_deterministic_zip(
+        output_zip,
+        fab_entries,
+        fab_modes,
+        lambda zp: verify_fab_zip(zp, expected_engine_version=engine_version),
+    )
+
+    plugin_dir: Path | None = None
+    if fab_folder_root is not None:
+        plugin_dir = fab_folder_root / "OpenSKP"
+        if plugin_dir.exists():
+            shutil.rmtree(plugin_dir)
+        fab_folder_root.mkdir(parents=True, exist_ok=True)
+        # Keep staged Fab plugin copies out of UnrealBuildTool's recursive scan when
+        # tools/run_unreal_tests.py mounts the repo root in AdditionalPluginDirectories.
+        (fab_folder_root / ".ubtignore").write_text(
+            "Staged Fab plugin folder; ignored by UnrealBuildTool.\n",
+            encoding="utf-8",
+        )
+        for rel_path, content in sorted(fab_entries.items()):
+            dst = fab_folder_root / PurePosixPath(rel_path)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(content)
+
+    return created_zip, plugin_dir, count
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -284,11 +598,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--output",
-        help="Destination zip path for a single zip (default: build/OpenSKP-<VersionName>-UE<engine>.zip)",
+        help="Destination zip path for a single zip",
+    )
+    parser.add_argument(
+        "--fab",
+        action="store_true",
+        help="Build Fab-ready plugin folder(s) and zip(s) (sets EngineVersion, excludes OpenSKPTests)",
+    )
+    parser.add_argument(
+        "--fab-dir",
+        help="Parent folder where the unpacked OpenSKP/ Fab plugin folder is written (default: build/fab/UE<ver>)",
+    )
+    parser.add_argument(
+        "--fab-url",
+        help="Optional FabURL value to embed in OpenSKP.uplugin when building with --fab",
     )
     parser.add_argument(
         "--verify",
-        help="Validate an existing release zip instead of building one",
+        help="Validate an existing GitHub release zip instead of building one",
+    )
+    parser.add_argument(
+        "--verify-fab",
+        help="Validate an existing Fab package zip instead of building one",
     )
     args = parser.parse_args(argv)
 
@@ -301,24 +632,73 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ok    {args.verify}")
         return 0
 
+    if args.verify_fab:
+        problems = verify_fab_zip(Path(args.verify_fab), expected_engine_version=args.engine_version)
+        for problem in problems:
+            print(f"FAIL  {problem}", file=sys.stderr)
+        if problems:
+            return 1
+        print(f"ok    {args.verify_fab}")
+        return 0
+
     if args.engine_version and args.engine_versions:
         print("FAIL  Pass either --engine-version or --engine-versions, not both.", file=sys.stderr)
         return 1
 
     repo_root = Path(args.repo_root).resolve()
     try:
+        if args.engine_versions:
+            versions = tuple(args.engine_versions)
+        elif args.engine_version:
+            versions = (args.engine_version,)
+        else:
+            versions = SUPPORTED_ENGINE_VERSIONS
+
+        if args.fab:
+            if args.output and len(versions) > 1:
+                raise ValueError("--output can only be used when building a single Fab zip.")
+            if args.fab_dir and len(versions) > 1:
+                raise ValueError("--fab-dir can only be used when building a single Fab version.")
+            version_name = read_plugin_version(repo_root=repo_root, git_ref=args.ref)
+            if not args.fab_dir:
+                default_fab_base = repo_root / "build" / "fab"
+                default_fab_base.mkdir(parents=True, exist_ok=True)
+                (default_fab_base / ".ubtignore").write_text(
+                    "Staged Fab plugin folders; ignored by UnrealBuildTool.\n",
+                    encoding="utf-8",
+                )
+            for ver in versions:
+                out_zip = (
+                    Path(args.output).resolve()
+                    if args.output
+                    else repo_root / "build" / default_fab_zip_name(version_name, ver)
+                )
+                fab_root = (
+                    Path(args.fab_dir).resolve()
+                    if args.fab_dir
+                    else repo_root / "build" / "fab" / f"UE{ver}"
+                )
+                created_zip, plugin_dir, file_count = build_fab_package(
+                    out_zip,
+                    engine_version=ver,
+                    fab_folder_root=fab_root,
+                    fab_url=args.fab_url,
+                    repo_root=repo_root,
+                    git_ref=args.ref,
+                )
+                size_kb = created_zip.stat().st_size / 1024.0
+                print(
+                    f"ok    created {created_zip} ({file_count} files, {size_kb:.1f} KB) "
+                    f"and {plugin_dir}"
+                )
+            return 0
+
         if args.output:
-            if args.engine_versions and len(args.engine_versions) > 1:
+            if len(versions) > 1 and args.engine_versions:
                 raise ValueError("--output can only be used when building a single release zip.")
             targets = [Path(args.output).resolve()]
         else:
             version_name = read_plugin_version(repo_root=repo_root, git_ref=args.ref)
-            if args.engine_versions:
-                versions = tuple(args.engine_versions)
-            elif args.engine_version:
-                versions = (args.engine_version,)
-            else:
-                versions = SUPPORTED_ENGINE_VERSIONS
             targets = [repo_root / "build" / default_zip_name(version_name, ver) for ver in versions]
 
         for output_path in targets:

@@ -9,7 +9,8 @@
 	"CreatedByURL": "https://github.com/iamahsanmehmood/unreal-openskp",
 	"DocsURL": "https://github.com/iamahsanmehmood/unreal-openskp/blob/main/docs/USER_GUIDE.md",
 	"MarketplaceURL": "",
-	"SupportURL": "",
+	"FabURL": "",
+	"SupportURL": "https://github.com/iamahsanmehmood/unreal-openskp/issues",
 	"CanContainContent": true,
 	"IsBetaVersion": true,
 	"IsExperimentalVersion": false,
@@ -22,17 +23,29 @@
 		{
 			"Name": "OpenSKPCore",
 			"Type": "Editor",
-			"LoadingPhase": "None"
+			"LoadingPhase": "None",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
 		},
 		{
 			"Name": "OpenSKPImporter",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
 		},
 		{
 			"Name": "OpenSKPTests",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
 		}
 	],
 	"Plugins": [

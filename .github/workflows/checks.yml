@@ -32,6 +32,9 @@ jobs:
       - name: Include paths match exact file letter case
         run: python tools/repo_checks.py includes
 
+      - name: Plugin-owned files have copyright headers
+        run: python tools/repo_checks.py copyright
+
       - name: Tool unit tests
         run: python -m unittest discover -s tools -p "test_*.py"
 

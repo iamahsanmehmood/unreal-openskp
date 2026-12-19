@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Noor Ali and Ahsan Mehmood (OpenSKP). MIT License.
+
 #pragma once
 
 // UnrealBuildTool passes -DOPENSKPCORE_API=DLLEXPORT (or DLLIMPORT) on the command line,

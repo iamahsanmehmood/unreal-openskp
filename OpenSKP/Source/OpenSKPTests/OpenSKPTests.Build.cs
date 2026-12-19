@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Noor Ali and Ahsan Mehmood (OpenSKP). MIT License.
+
 using UnrealBuildTool;
 
 public class OpenSKPTests : ModuleRules
