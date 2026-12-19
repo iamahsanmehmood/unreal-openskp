@@ -234,10 +234,12 @@ class MakeReleaseZipUnitTest(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
 
+            self.assertTrue((repo_dir / "build" / "fab" / ".ubtignore").is_file())
             for ver in ("5.8", "5.9"):
                 fab_zip = repo_dir / "build" / f"OpenSKP-0.1.0-UE{ver}-Fab.zip"
                 fab_dir = repo_dir / "build" / "fab" / f"UE{ver}" / "OpenSKP"
                 self.assertTrue(fab_zip.is_file())
+                self.assertTrue((fab_dir.parent / ".ubtignore").is_file())
                 self.assertTrue((fab_dir / "OpenSKP.uplugin").is_file())
                 self.assertTrue((fab_dir / "Config" / "FilterPlugin.ini").is_file())
                 self.assertTrue((fab_dir / "Resources" / "Icon128.png").is_file())
@@ -249,6 +251,7 @@ class MakeReleaseZipUnitTest(unittest.TestCase):
                     uplugin = json.loads(zf.read("OpenSKP/OpenSKP.uplugin").decode("utf-8"))
 
                 self.assertFalse(any("OpenSKPTests" in n for n in names))
+                self.assertFalse(any(".ubtignore" in n for n in names))
                 self.assertNotIn("README.md", names)
                 self.assertEqual(uplugin["EngineVersion"], f"{ver}.0")
                 self.assertEqual(uplugin["FabURL"], "com.epicgames.launcher://ue/Fab/product/example")

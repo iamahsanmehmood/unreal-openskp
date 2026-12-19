@@ -560,6 +560,13 @@ def build_fab_package(
         plugin_dir = fab_folder_root / "OpenSKP"
         if plugin_dir.exists():
             shutil.rmtree(plugin_dir)
+        fab_folder_root.mkdir(parents=True, exist_ok=True)
+        # Keep staged Fab plugin copies out of UnrealBuildTool's recursive scan when
+        # tools/run_unreal_tests.py mounts the repo root in AdditionalPluginDirectories.
+        (fab_folder_root / ".ubtignore").write_text(
+            "Staged Fab plugin folder; ignored by UnrealBuildTool.\n",
+            encoding="utf-8",
+        )
         for rel_path, content in sorted(fab_entries.items()):
             dst = fab_folder_root / PurePosixPath(rel_path)
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -653,6 +660,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.fab_dir and len(versions) > 1:
                 raise ValueError("--fab-dir can only be used when building a single Fab version.")
             version_name = read_plugin_version(repo_root=repo_root, git_ref=args.ref)
+            if not args.fab_dir:
+                default_fab_base = repo_root / "build" / "fab"
+                default_fab_base.mkdir(parents=True, exist_ok=True)
+                (default_fab_base / ".ubtignore").write_text(
+                    "Staged Fab plugin folders; ignored by UnrealBuildTool.\n",
+                    encoding="utf-8",
+                )
             for ver in versions:
                 out_zip = (
                     Path(args.output).resolve()
