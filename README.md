@@ -64,6 +64,12 @@ It is built on [OpenSKP](https://github.com/iamahsanmehmood/openskp), the open-s
 - **Noor Ali** ([@nooraliqureshi](https://github.com/nooraliqureshi)), lead developer: wrote the importer, the materials, the tests and the release tools, and runs every change in Unreal Engine.
 - **Ahsan Mehmood** ([@iamahsanmehmood](https://github.com/iamahsanmehmood)), author of the OpenSKP library: writes the specification and the test models, and changes the library when the plugin needs it.
 
+## Custom work
+
+Need SketchUp models in your Unreal project done a particular way: your materials, your naming, batch imports, or a viewer for your clients? I take paid work on custom Unreal tools built on OpenSKP. I'm Ahsan Mehmood, the author of the OpenSKP library.
+
+Reach me on [Upwork](https://www.upwork.com/freelancers/~013b870f45cd7e4345) or [Fiverr](https://www.fiverr.com/me_ahsanmehmood) with what you have and what you need, and I'll reply with a fixed price.
+
 ## Contributing
 
 Bug reports with a `.skp` file that goes wrong are the most useful thing you can send. If you want to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md). What the plugin should do is in [docs/SPEC.md](docs/SPEC.md), why is in [docs/DECISIONS.md](docs/DECISIONS.md), and how it is tested is in [docs/TESTING.md](docs/TESTING.md).
