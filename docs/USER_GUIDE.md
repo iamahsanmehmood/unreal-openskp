@@ -7,7 +7,7 @@ OpenSKP lets you import SketchUp (`.skp`) files directly into the Unreal Engine 
 - **Unreal Engine:** 5.8 (`5.8.x`) or 5.9 (`5.9.x`)
 - **Operating system:**
   - **Windows 11 (`x64`):** tested in Unreal Engine 5.8 and 5.9 by the project.
-  - **Linux (`x86_64`):** included in `0.1`; the engine-free core is built and tested on Linux on every PR, while **the Unreal Editor part is not yet confirmed on Linux** (see [Linux](#linux) below).
+  - **Linux (`x86_64`):** included since `0.1`; the engine-free core is built and tested on Linux on every PR, while **the Unreal Editor part is not yet confirmed on Linux** (see [Linux](#linux) below).
 - **SketchUp file versions:** SketchUp 3 through SketchUp 2027 (read directly through OpenSKP 1.10.0)
 - **Built-in Unreal plugins:** `Interchange` and `InterchangeEditor` (enabled automatically when `OpenSKP` is enabled)
 
@@ -95,7 +95,7 @@ Importing `garden_studio.skp` into `/Game/Imports` organises its assets under on
 - **Nothing hidden is discarded:** Hidden instances, children of hidden groups, and actors on switched-off tags are all imported as hidden in both the editor and game, and stay hidden when the level is saved and reopened:
   - **Switched-off SketchUp tag:** Toggle the Layer back on in **Window → Layers** to show its actors in the editor, and clear **Actor Hidden In Game** in the **Details** panel to show them in game.
   - **Hidden component or group instance:** Click the eye icon in the **Outliner** (and clear `Hidden in Editor` / `bHiddenEd` in **Details** if saving the level) to show it in the editor, and clear **Actor Hidden In Game** in **Details** to show it in game.
-- Hidden individual faces inside a mesh are omitted (OpenSKP's default). Tags with zero placed actors on them are not added to the Layers panel in `0.1`.
+- Hidden individual faces inside a mesh are omitted (OpenSKP's default). Tags with zero placed actors on them are not added to the Layers panel in `0.2`.
 
 ### Importing again (reimport)
 
@@ -127,14 +127,14 @@ ctest --test-dir core-tests/build --output-on-failure
 
 **Where to send the report:** Open a new issue using the **[Linux test report](../.github/ISSUE_TEMPLATE/linux-test-report.md)** template (`Issues → New issue → Linux test report`) and attach `build/unreal_report/index.json` (plus `build/unreal_report/UnrealAutomation.log` if anything failed). Once the first full passing report arrives, this section and `README.md` will link to it.
 
-## Known limits in 0.1
+## Known limits in 0.2
 
-- **Editor import only:** `0.1` imports `.skp` files in the Unreal Editor. Exporting from Unreal to `.skp` and loading `.skp` files at game runtime are not part of `0.1`.
+- **Editor import only:** `0.2` imports `.skp` files in the Unreal Editor. Exporting from Unreal to `.skp` and loading `.skp` files at game runtime are not part of `0.2`.
 - **Platforms and engine version:** Targets **Unreal Engine 5.8 and 5.9** on **Windows 11** and **Linux** (with the Unreal Editor part on Linux awaiting user confirmation as noted above). macOS and Unreal 5.7 and older are not supported.
-- **Placed actors on reimport:** Re-running **Import Into Level…** updates the Static Mesh, Material Instance, and Texture assets in place and spawns a new actor tree. Updating already-placed level actors in place is planned for `0.2`.
+- **Placed actors on reimport:** Re-running **Import Into Level…** updates the Static Mesh, Material Instance, and Texture assets in place and spawns a new actor tree. Updating already-placed level actors in place is planned for `0.3`.
 - **Removed items and same-named files:** If you delete a component, material, or texture in SketchUp and reimport, Unreal keeps the previously created asset in the folder rather than deleting it. Importing two different `.skp` files that have the same file name into the same Content Browser folder shares `<FileName>/` and updates any assets whose names match (matching Unreal's FBX import behaviour).
-- **SketchUp features not imported in `0.1`:**
-  - Saved SketchUp scenes/pages as Unreal cameras (planned after `0.1`, including orthographic cameras)
+- **SketchUp features not imported in `0.2`:**
+  - Saved SketchUp scenes/pages as Unreal cameras (planned for a later version, including orthographic cameras)
   - Standalone loose edges, construction lines, and curves that do not bound a face
   - Text labels, dimensions, and section planes
   - SketchUp attribute dictionaries / Dynamic Component metadata
