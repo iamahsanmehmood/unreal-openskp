@@ -4,7 +4,7 @@ What changes for users, newest first.
 
 ## Unreleased
 
-## 0.2.0 - 2026-12-20
+## 0.2.0 - 2026-12-21
 
 - **Unreal Engine 5.9:** the plugin now works in Unreal Engine 5.9 as well as 5.8, from the same source. Each release has one zip per Unreal version.
 - **Ready for Fab:** the plugin has its own icon and the files Epic's Fab store needs. The Fab listing comes later; until it is live, the zips on this page are the way to get the plugin.
