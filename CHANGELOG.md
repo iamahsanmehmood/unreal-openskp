@@ -4,8 +4,11 @@ What changes for users, newest first.
 
 ## Unreleased
 
-- Add Fab packaging support (`python tools/make_release_zip.py --fab`): copyright headers across all plugin-owned source files (`repo_checks.py copyright`), `PlatformAllowList` / `FabURL` / `SupportURL` / per-version `EngineVersion` metadata, `Config/FilterPlugin.ini`, `Resources/Icon128.png`, and `RunUAT BuildPlugin -Rocket` packaging for Unreal Engine 5.8 and 5.9.
-- Add Unreal Engine 5.9 support alongside Unreal Engine 5.8 from the same source tree (`ENGINE_MINOR_VERSION` compatibility guards, automatic `EngineAssociation` detection in `tools/run_unreal_tests.py`, and per-version release zips in `tools/make_release_zip.py`).
+## 0.2.0 - 2026-12-21
+
+- **Unreal Engine 5.9:** the plugin now works in Unreal Engine 5.9 as well as 5.8, from the same source. Each release has one zip per Unreal version.
+- **Ready for Fab:** the plugin has its own icon and the files Epic's Fab store needs. The Fab listing comes later; until it is live, the zips on this page are the way to get the plugin.
+- What the plugin imports has not changed since 0.1.0. Still built on OpenSKP 1.10.0.
 
 ## 0.1.0 - 2026-12-16
 

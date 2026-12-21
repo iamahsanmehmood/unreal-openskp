@@ -49,9 +49,9 @@ You need Unreal Engine 5.8 or 5.9 and, for the first start, a C++ compiler: the 
 
 The [user guide](docs/USER_GUIDE.md) has the details of both.
 
-## Not in 0.1
+## Not in 0.2
 
-Export to `.skp`, import while the game runs, scenes as cameras, loose edges, texts, dimensions and section planes, attribute data, and macOS. Importing again updates the assets but not the actors already placed in a level; that is planned for 0.2. The full list is under [known limits](docs/USER_GUIDE.md#known-limits-in-01).
+Export to `.skp`, import while the game runs, scenes as cameras, loose edges, texts, dimensions and section planes, attribute data, and macOS. Importing again updates the assets but not the actors already placed in a level; that is planned for 0.3. The full list is under [known limits](docs/USER_GUIDE.md#known-limits-in-02).
 
 ## Why another way in?
 
