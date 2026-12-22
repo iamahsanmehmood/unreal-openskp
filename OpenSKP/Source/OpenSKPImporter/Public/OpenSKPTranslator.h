@@ -44,6 +44,8 @@ public:
 	static constexpr const TCHAR* SketchUpTagHiddenAttributeKey = TEXT("OpenSKP.SketchUpTagHidden");
 	static constexpr const TCHAR* SketchUpAncestorHiddenAttributeKey = TEXT("OpenSKP.AncestorHidden");
 	static constexpr const TCHAR* EffectiveVisibleAttributeKey = TEXT("OpenSKP.EffectiveVisible");
+	static constexpr const TCHAR* PlacementUidAttributeKey = TEXT("OpenSKP.PlacementUid");
+	static constexpr const TCHAR* SceneImportKeyAttributeKey = TEXT("OpenSKP.SceneImportKey");
 
 	static void PopulateMeshDescriptionFromPlannedMesh(
 		const openskp_unreal::PlannedMesh& MeshPlan,

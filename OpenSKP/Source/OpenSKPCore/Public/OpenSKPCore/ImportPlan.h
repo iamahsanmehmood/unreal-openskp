@@ -94,6 +94,7 @@ struct PlannedMesh {
 
 struct PlannedNode {
     std::string uid;
+    std::string source_guid;
     std::string source_name;
     std::string actor_label;
     bool name_is_generated = false;

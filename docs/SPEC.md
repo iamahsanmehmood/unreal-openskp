@@ -249,14 +249,59 @@ Tags with no actors on them do not appear in the Layers panel in 0.1.
 
 ## 10. Import again
 
-**Decided.** In 0.1, importing the same file again updates the meshes, materials and textures in place. It creates no second copies. This needs the translator's node IDs to be the same on every import: build them from the asset names of section 8, never from memory addresses or counters that depend on timing.
+**Decided.** Importing the same `.skp` file again updates both the imported assets **and** the actors already placed in the level in place, without creating duplicates.
 
+### Assets (meshes, materials, textures)
+
+- Importing again into the same Content Browser folder — or right-clicking an imported Static Mesh, Material Instance, Texture, or `SceneImport_<model>` asset and choosing **Reimport** — updates existing assets in place. Node IDs are built deterministically from the asset names of section 8, never from memory addresses or timing-dependent counters.
 - Two different `.skp` files with the same file name imported into the same Content Browser folder share `<file>/` and update any assets whose names match, the same as Unreal's FBX import.
 - When a definition, material or texture is removed from the model between imports, its old asset stays in the folder (Unreal does not delete assets on reimport).
 
-Updating actors already placed in a level is 0.2. Interchange already records a scene import asset (`SceneImport_<model>`) that can do it, but files saved before SketchUp 2021 have no IDs for their placements, so 0.2 needs a stable ID made from the path in the tree (parent, definition, position among its siblings) first.
+### Placed actors in a level
 
-**Check.** Import the garden model twice. The asset count is the same after the second import.
+Both **File → Import Into Level…** (choosing the same Content Browser folder into the same open level) and right-clicking **`SceneImport_<model>` → Reimport** update existing level actors in place.
+
+**When it updates vs. when it makes a new copy.** Matching is keyed on the `SceneImport_<model>` package path (`OpenSKP.SceneImportKey`) within the target level:
+
+- Importing into the **same Content Browser folder** and **same level** updates the existing actors in place.
+- Importing into a **different Content Browser folder** creates a separate copy in the same level (use this if you want to place the same model twice on purpose).
+- Importing into a **different level** places a new copy in that level and leaves the first level untouched.
+
+**Stable placement IDs.** Each placed node carries a deterministic hierarchical placement ID rooted at `root`, stored on the actor's root component (`UInterchangeAssetUserData`) as `OpenSKP.PlacementUid` alongside `OpenSKP.SceneImportKey`:
+
+- **SketchUp 2021 and newer (VFF):** Each placement carries an instance GUID from the `.skp` file (`g_<UPPER_HEX_GUID>`), combined along the parent chain (`root/g_.../g_...`) so repeated instances of nested components always receive distinct, stable IDs even if an instance is renamed or reordered. If two direct siblings under the same parent ever share a GUID, a `_<ordinal>` suffix disambiguates them.
+- **Older SketchUp files (before 2021) and loose root geometry:** Files without per-instance GUIDs build each step from the parent path, the component definition name (falling back to the instance name), and its 0-based ordinal among siblings sharing that definition (`root/p_<Definition>_<ordinal>/...`).
+
+Because both `OpenSKP.SceneImportKey` and `OpenSKP.PlacementUid` are serialized on the actors in the level, reimporting still matches every actor after saving the level, closing it, and opening it again.
+
+**What changed in SketchUp:**
+
+| What changed in SketchUp | What happens in Unreal |
+| --- | --- |
+| A component or group moved, turned or scaled | The same actor gets the new transform. |
+| A component or group changed shape | Its mesh updates in place and actors keep using it. |
+| A component or group was renamed | The same actor gets the new label (and updated `OpenSKP.SketchUpName` metadata). |
+| A component or group moved to another tag, or was hidden or shown | The actor follows (section 9). Only its previous SketchUp tag Layer is replaced; unrelated user-added Unreal Layers stay. |
+| A new component or group was added | A new actor appears under the right parent. |
+| A component or group was deleted | Its actor is removed from the level, and only that actor. |
+
+**What you changed in Unreal:**
+
+| What you changed in Unreal | What happens on reimport |
+| --- | --- |
+| You added actors to the level (also under imported actors, including under one that gets deleted) | They stay. User actors attached to a deleted imported actor are detached in world space onto the nearest surviving ancestor (or the level root) before the imported actor is removed. |
+| You added components to an imported actor (lights, triggers, scripts) | They stay. |
+| You changed materials on an imported actor (component material overrides) | They stay. OpenSKP only sets materials on the Static Mesh assets, never on actor `OverrideMaterials`, so any material override on an actor always comes from the user and is left untouched on reimport. |
+| You moved, turned or scaled an imported actor in Unreal | It goes back to its place in the file. |
+
+**Undo:** All level actor changes performed by a reimport happen in **one** Unreal Editor Undo step (`Ctrl+Z`). Asset (`.uasset`) updates remain outside Unreal's level undo buffer, matching Unreal's standard asset reimport behaviour.
+
+**Out of scope:** Deleting assets of removed materials or components; watching the `.skp` file on disk for automatic reimport; exporting changes back to SketchUp.
+
+**Check.**
+1. Core placement IDs: same file produces identical IDs, and no two placements in any test model share an ID (including `nested_levels.skp` and the `reimport_*` pairs).
+2. Import `garden_studio.skp` (and its 2017 and 2025 variants) twice into the same level: `99` placed parts (`100` actors including root), not `198`, and the same asset count.
+3. Every row of both tables passes on both `reimport_before_2021.skp → reimport_after_2021.skp` and `reimport_before_classic.skp → reimport_after_classic.skp`, via both **Import Into Level…** and **`SceneImport_<model>` → Reimport**, after saving and reloading the level, and **one** Undo restores the level.
 
 ## 11. Damaged files
 

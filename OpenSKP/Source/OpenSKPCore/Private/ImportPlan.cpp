@@ -85,6 +85,25 @@ bool IsAllowedUnrealAsciiAssetChar(unsigned char c) noexcept {
            c == '-';
 }
 
+std::string NormalizePlacementGuid(std::string_view raw_guid) {
+    std::string out;
+    out.reserve(raw_guid.size());
+    for (char ch : raw_guid) {
+        const unsigned char uc = static_cast<unsigned char>(ch);
+        if (uc <= 0x20) {
+            continue;
+        }
+        if (uc >= 'a' && uc <= 'z') {
+            out.push_back(static_cast<char>(uc - 'a' + 'A'));
+        } else if (IsAllowedUnrealAsciiAssetChar(uc)) {
+            out.push_back(ch);
+        } else {
+            out.push_back('_');
+        }
+    }
+    return out;
+}
+
 int ColorFloatToByte255(double value) noexcept {
     if (!std::isfinite(value)) {
         return 0;
@@ -486,6 +505,7 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
                             bool parent_effective_visible) -> PlannedNode {
         PlannedNode out;
         out.uid = node_uid;
+        out.source_guid = (depth == 0) ? std::string() : NormalizePlacementGuid(src_node.guid);
         out.source_name = src_node.name;
         out.actor_label = (depth == 0) ? plan.model_name : src_node.name;
         out.name_is_generated = src_node.name_is_generated;
@@ -527,13 +547,40 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
             tag_node_counts[out.tag] += 1;
         }
 
-        std::unordered_map<std::string, std::size_t> sibling_ordinals;
+        std::unordered_map<std::string, std::size_t> sibling_guid_ordinals;
+        std::unordered_map<std::string, std::size_t> sibling_path_ordinals;
+        std::set<std::string, UnsignedLexCompare> used_sibling_tokens_lower;
         out.children.reserve(src_node.children.size());
         for (const auto& child : src_node.children) {
-            const std::string key_raw = !child.definition_name.empty() ? child.definition_name : child.name;
-            const std::string key = SanitizeUnrealAssetName(key_raw, "Node");
-            const std::size_t ord = sibling_ordinals[AsciiLowerKey(key)]++;
-            const std::string child_uid = node_uid + "/" + key + "_" + std::to_string(ord);
+            // Hierarchical placement ID (SPEC section 10):
+            // - SketchUp 2021+ / VFF placements carry InstancedNode::guid (unique within the owning
+            //   definition, so prefixed with parent_uid to stay unique across repeated component instances).
+            // - Classic pre-2021 placements have no GUID and fall back to (parent, definition, sibling_ord).
+            const std::string norm_guid = NormalizePlacementGuid(child.guid);
+            std::string token;
+            if (!norm_guid.empty()) {
+                std::size_t dup_ord = sibling_guid_ordinals[AsciiLowerKey(norm_guid)]++;
+                token = (dup_ord == 0)
+                    ? ("g_" + norm_guid)
+                    : ("g_" + norm_guid + "_" + std::to_string(dup_ord));
+                while (used_sibling_tokens_lower.find(AsciiLowerKey(token)) != used_sibling_tokens_lower.end()) {
+                    ++dup_ord;
+                    token = "g_" + norm_guid + "_" + std::to_string(dup_ord);
+                }
+            } else {
+                const std::string key_raw = !child.definition_name.empty() ? child.definition_name : child.name;
+                const std::string key = SanitizeUnrealAssetName(key_raw, "Node");
+                const std::string key_lower = AsciiLowerKey(key);
+                std::size_t& ord_ref = sibling_path_ordinals[key_lower];
+                std::size_t ord = ord_ref++;
+                token = "p_" + key + "_" + std::to_string(ord);
+                while (used_sibling_tokens_lower.find(AsciiLowerKey(token)) != used_sibling_tokens_lower.end()) {
+                    ord = ord_ref++;
+                    token = "p_" + key + "_" + std::to_string(ord);
+                }
+            }
+            used_sibling_tokens_lower.insert(AsciiLowerKey(token));
+            const std::string child_uid = node_uid + "/" + token;
             out.children.push_back(self(self, child, depth + 1, child_uid, out.effective_visible));
         }
 

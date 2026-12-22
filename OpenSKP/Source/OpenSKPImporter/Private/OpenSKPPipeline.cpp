@@ -3,8 +3,12 @@
 #include "OpenSKPPipeline.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetImportData.h"
@@ -15,6 +19,10 @@
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMaterialInstanceNode.h"
+#include "InterchangeMeshActorFactoryNode.h"
+#include "InterchangeSceneImportAsset.h"
+#include "InterchangeSceneImportAssetFactoryNode.h"
+#include "InterchangeSceneNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureFactoryNode.h"
@@ -34,6 +42,7 @@
 #include "Editor.h"
 #include "Layers/Layer.h"
 #include "Layers/LayersSubsystem.h"
+#include "ScopedTransaction.h"
 #endif
 
 namespace
@@ -380,6 +389,22 @@ bool UOpenSKPPipeline::IsReimportPipelineExecution() const
 		|| CacheContextParam.ContextType == EInterchangePipelineContext::SceneReimport;
 }
 
+bool UOpenSKPPipeline::IsSingleAssetReimportExecution() const
+{
+	if (CacheContextParam.ContextType == EInterchangePipelineContext::SceneReimport)
+	{
+		return false;
+	}
+	if (CacheContextParam.ReimportAsset != nullptr &&
+		CacheContextParam.ReimportAsset->IsA<UInterchangeSceneImportAsset>())
+	{
+		return false;
+	}
+	return CacheContextParam.ContextType == EInterchangePipelineContext::AssetReimport
+		|| CacheContextParam.ReimportAsset != nullptr
+		|| bIsReimportContext;
+}
+
 void UOpenSKPPipeline::PostLoad()
 {
 	Super::PostLoad();
@@ -439,11 +464,37 @@ void UOpenSKPPipeline::ExecutePipeline(
 		return;
 	}
 
-	// Ensure both scene imports and Content Browser asset-task imports place assets
-	// under <file>/<AssetTypeSubFolder> (for example <file>/StaticMeshes).
+	// Ensure both scene imports (including SceneImport_<model> reimport) and Content Browser
+	// asset-task imports place assets under <file>/<AssetTypeSubFolder> (for example <file>/StaticMeshes).
 	// On single-asset reimport, ContentBasePath is already the target asset's package folder,
 	// so do not prepend <file>/ a second time (SPEC section 10).
-	const FString ModelFolder = bReimport ? FString() : SanitizedModelFolderName(InSourceDatas);
+	const bool bSingleAssetReimport = IsSingleAssetReimportExecution();
+	FString ModelFolder;
+	if (!bSingleAssetReimport)
+	{
+		if (const UInterchangeSceneImportAsset* ReimportScene =
+			Cast<UInterchangeSceneImportAsset>(CacheContextParam.ReimportAsset))
+		{
+			FString SceneName = ReimportScene->GetName();
+			if (SceneName.StartsWith(TEXT("SceneImport_")))
+			{
+				SceneName.RightChopInline(12);
+			}
+			if (!SceneName.IsEmpty())
+			{
+				const FTCHARToUTF8 Utf8Stem(*SceneName);
+				const openskp_unreal::OwnedUtf8String Sanitized = openskp_unreal::SanitizeUnrealAssetNameOwned(
+					std::string_view(Utf8Stem.Get(), static_cast<std::size_t>(Utf8Stem.Length())),
+					"Model");
+				const FUTF8ToTCHAR WideSanitized(Sanitized.c_str(), static_cast<int32>(Sanitized.size()));
+				ModelFolder = FString(WideSanitized.Length(), WideSanitized.Get());
+			}
+		}
+		if (ModelFolder.IsEmpty())
+		{
+			ModelFolder = SanitizedModelFolderName(InSourceDatas);
+		}
+	}
 	const FString ExpectedPrefix = ModelFolder.IsEmpty() ? FString() : (ModelFolder + TEXT("/"));
 
 	TArray<UInterchangeTextureFactoryNode*> TextureFactoryNodes;
@@ -504,12 +555,13 @@ void UOpenSKPPipeline::ExecutePipeline(
 		});
 
 #if WITH_EDITOR
-	// SPEC section 10: importing the same .skp file again must update meshes, materials, and textures
-	// in place without duplicates. On non-ReimportAsset full imports, UE 5.8's built-in StaticMesh
-	// factory updates existing UStaticMesh assets in place, whereas Epic's built-in Material and
-	// Texture factories skip existing packages (bIsFactorySkipAsset = true). Refresh any pre-existing
-	// OpenSKP-imported UTexture2D and UMaterialInstanceConstant assets in place here.
-	if (!bReimport && !ContentBasePath.IsEmpty() && !ModelFolder.IsEmpty())
+	// SPEC section 10: importing the same .skp file again (or reimporting SceneImport_<model>)
+	// must update meshes, materials, and textures in place without duplicates. On full/scene
+	// imports, UE's built-in StaticMesh factory updates existing UStaticMesh assets in place,
+	// whereas Epic's built-in Material and Texture factories skip existing packages
+	// (bIsFactorySkipAsset = true). Refresh any pre-existing OpenSKP-imported UTexture2D and
+	// UMaterialInstanceConstant assets in place here.
+	if (!bSingleAssetReimport && !ContentBasePath.IsEmpty() && !ModelFolder.IsEmpty())
 	{
 		TMap<FString, UTexture2D*> ExistingTexturesByTranslatedUid;
 		TArray<TPair<UInterchangeTextureFactoryNode*, UTexture2D*>> ExistingTexturesToRefresh;
@@ -681,16 +733,300 @@ void UOpenSKPPipeline::ExecutePostImportPipeline(
 #endif
 }
 
+namespace
+{
+	FString BuildNormalizedPackagePath(
+		const FString& ContentBasePath,
+		const FString& SubPathIn,
+		const FString& AssetName)
+	{
+		if (ContentBasePath.IsEmpty() || AssetName.IsEmpty())
+		{
+			return FString();
+		}
+		FString BasePath = ContentBasePath;
+		while (BasePath.EndsWith(TEXT("/")))
+		{
+			BasePath.LeftChopInline(1);
+		}
+		FString SubPath = SubPathIn;
+		SubPath.ReplaceInline(TEXT("\\"), TEXT("/"));
+		while (SubPath.StartsWith(TEXT("/")))
+		{
+			SubPath.RightChopInline(1);
+		}
+		while (SubPath.EndsWith(TEXT("/")))
+		{
+			SubPath.LeftChopInline(1);
+		}
+		return SubPath.IsEmpty()
+			? FString::Printf(TEXT("%s/%s"), *BasePath, *AssetName)
+			: FString::Printf(TEXT("%s/%s/%s"), *BasePath, *SubPath, *AssetName);
+	}
+
+	void ApplyOpenSKPActorMetadataTagAndVisibility(
+		AActor* Actor,
+		const FString& SceneImportKey,
+		const FString& PlacementUid,
+		const FString& DesiredLabel,
+		const FString& SketchUpDefinition,
+		bool bNameIsGenerated,
+		const FString& SketchUpTag,
+		bool bHasTagAttr,
+		bool bInstanceHidden,
+		bool bTagHidden,
+		bool bAncestorHidden,
+		bool bEffectiveVisible,
+		bool bHasVisibilityAttrs)
+	{
+		if (!Actor)
+		{
+			return;
+		}
+
+		UInterchangeAssetUserData* RootUserData = nullptr;
+		FString PreviousSketchUpTag;
+		if (USceneComponent* RootComp = Actor->GetRootComponent())
+		{
+			RootUserData = RootComp->GetAssetUserData<UInterchangeAssetUserData>();
+			if (!RootUserData)
+			{
+				RootUserData = NewObject<UInterchangeAssetUserData>(RootComp, NAME_None, RF_Transactional);
+				RootComp->AddAssetUserData(RootUserData);
+			}
+			else
+			{
+				if (const FString* PrevTag = RootUserData->MetaData.Find(UOpenSKPTranslator::SketchUpTagAttributeKey))
+				{
+					PreviousSketchUpTag = *PrevTag;
+				}
+				RootUserData->SetFlags(RF_Transactional);
+				RootUserData->Modify();
+			}
+		}
+
+		if (RootUserData)
+		{
+			if (!SceneImportKey.IsEmpty())
+			{
+				RootUserData->MetaData.Add(UOpenSKPTranslator::SceneImportKeyAttributeKey, SceneImportKey);
+			}
+			if (!PlacementUid.IsEmpty())
+			{
+				RootUserData->MetaData.Add(UOpenSKPTranslator::PlacementUidAttributeKey, PlacementUid);
+			}
+			if (!DesiredLabel.IsEmpty())
+			{
+				RootUserData->MetaData.Add(UOpenSKPTranslator::SketchUpNameAttributeKey, DesiredLabel);
+			}
+			RootUserData->MetaData.Add(UOpenSKPTranslator::SketchUpDefinitionAttributeKey, SketchUpDefinition);
+			RootUserData->MetaData.Add(
+				UOpenSKPTranslator::SketchUpNameIsGeneratedAttributeKey,
+				bNameIsGenerated ? TEXT("true") : TEXT("false"));
+			if (bHasTagAttr)
+			{
+				RootUserData->MetaData.Add(UOpenSKPTranslator::SketchUpTagAttributeKey, SketchUpTag);
+			}
+			if (bHasVisibilityAttrs)
+			{
+				RootUserData->MetaData.Add(
+					UOpenSKPTranslator::SketchUpHiddenAttributeKey,
+					bInstanceHidden ? TEXT("true") : TEXT("false"));
+				RootUserData->MetaData.Add(
+					UOpenSKPTranslator::SketchUpTagHiddenAttributeKey,
+					bTagHidden ? TEXT("true") : TEXT("false"));
+				RootUserData->MetaData.Add(
+					UOpenSKPTranslator::SketchUpAncestorHiddenAttributeKey,
+					bAncestorHidden ? TEXT("true") : TEXT("false"));
+				RootUserData->MetaData.Add(
+					UOpenSKPTranslator::EffectiveVisibleAttributeKey,
+					bEffectiveVisible ? TEXT("true") : TEXT("false"));
+			}
+		}
+
+		// Restore the exact SketchUp name so actor labels keep spaces and repeated sibling labels unchanged (SPEC section 8).
+		if (!DesiredLabel.IsEmpty())
+		{
+			Actor->SetActorLabel(DesiredLabel, /*bMarkDirty=*/false);
+		}
+
+#if WITH_EDITOR
+		ULayersSubsystem* LayersSub = GEditor ? GEditor->GetEditorSubsystem<ULayersSubsystem>() : nullptr;
+		const bool bLayersSubMatchesWorld =
+			LayersSub && Actor->GetWorld() && LayersSub->GetWorld() == Actor->GetWorld();
+
+		// When an actor moves to a different SketchUp tag on reimport, remove only the previous
+		// SketchUp tag layer while preserving any unrelated Unreal layers added by the user.
+		if (bHasTagAttr && !PreviousSketchUpTag.IsEmpty() && PreviousSketchUpTag != SketchUpTag)
+		{
+			const FName PrevLayerFName(*PreviousSketchUpTag);
+			if (bLayersSubMatchesWorld)
+			{
+				LayersSub->RemoveActorFromLayer(Actor, PrevLayerFName);
+			}
+			Actor->Layers.Remove(PrevLayerFName);
+		}
+#else
+		if (bHasTagAttr && !PreviousSketchUpTag.IsEmpty() && PreviousSketchUpTag != SketchUpTag)
+		{
+			Actor->Layers.Remove(FName(*PreviousSketchUpTag));
+		}
+#endif
+
+		// SPEC section 9 (D-16): register the actor's SketchUp tag as an Unreal Layer and apply visibility.
+		if (bHasTagAttr && !SketchUpTag.IsEmpty())
+		{
+			const FName LayerFName(*SketchUpTag);
+#if WITH_EDITOR
+			if (bLayersSubMatchesWorld)
+			{
+				if (Actor->Layers.Contains(LayerFName))
+				{
+					LayersSub->InitializeNewActorLayers(Actor);
+				}
+				else
+				{
+					LayersSub->AddActorToLayer(Actor, LayerFName);
+				}
+				Actor->Layers.AddUnique(LayerFName);
+
+				if (!LayersSub->IsLayer(LayerFName))
+				{
+					LayersSub->DisassociateActorFromLayers(Actor);
+					Actor->Layers.Remove(LayerFName);
+					LayersSub->AddActorToLayer(Actor, LayerFName);
+					Actor->Layers.AddUnique(LayerFName);
+				}
+
+				if (ULayer* Layer = LayersSub->GetLayer(LayerFName))
+				{
+					if (Layer->IsVisible() != !bTagHidden)
+					{
+						LayersSub->SetLayerVisibility(LayerFName, !bTagHidden);
+					}
+				}
+
+				bool bSelectionChanged = false;
+				bool bActorModified = false;
+				LayersSub->UpdateActorVisibility(
+					Actor,
+					bSelectionChanged,
+					bActorModified,
+					/*bNotifySelectionChange=*/false,
+					/*bRedrawViewports=*/false);
+			}
+			else
+#endif
+			{
+				Actor->Layers.AddUnique(LayerFName);
+			}
+
+			// Persist layer visibility metadata on ULevel (since UWorld::Layers is UPROPERTY(Transient))
+			// so switched-off ULayer states survive Save Level and reopening the map.
+			if (ULevel* ActorLevel = Actor->GetLevel())
+			{
+				UInterchangeAssetUserData* LevelUserData = ActorLevel->GetAssetUserData<UInterchangeAssetUserData>();
+				if (!LevelUserData)
+				{
+					LevelUserData = NewObject<UInterchangeAssetUserData>(ActorLevel);
+					ActorLevel->AddAssetUserData(LevelUserData);
+				}
+				LevelUserData->MetaData.Add(FOpenSKPImporterModule::ManageLayerVisibilityKey, TEXT("true"));
+				const FString ImportedLayerKey = FString(FOpenSKPImporterModule::ImportedLayerKeyPrefix) + SketchUpTag;
+				LevelUserData->MetaData.Add(ImportedLayerKey, TEXT("true"));
+				const FString HiddenLayerKey = FString(FOpenSKPImporterModule::HiddenLayerKeyPrefix) + SketchUpTag;
+				if (bTagHidden)
+				{
+					LevelUserData->MetaData.Add(HiddenLayerKey, TEXT("true"));
+				}
+				else
+				{
+					LevelUserData->MetaData.Remove(HiddenLayerKey);
+				}
+			}
+		}
+
+		if (bHasVisibilityAttrs)
+		{
+			const bool bHiddenByInstanceOrAncestor =
+				bInstanceHidden || bAncestorHidden || (!bEffectiveVisible && !bTagHidden);
+#if WITH_EDITOR
+			// Persist instance / hidden-group visibility in bHiddenEd (saved on AActor and applied on map load)
+			// alongside SetIsTemporarilyHiddenInEditor for the active session, leaving tag-only hidden actors
+			// on ULayer visibility (bHiddenEd == false) so switching the Layer on shows them.
+			Actor->bHiddenEd = bHiddenByInstanceOrAncestor;
+			Actor->SetIsTemporarilyHiddenInEditor(bHiddenByInstanceOrAncestor);
+			Actor->SetIsHiddenEdLayer(bTagHidden);
+			Actor->MarkComponentsRenderStateDirty();
+#endif
+			Actor->SetActorHiddenInGame(!bEffectiveVisible);
+		}
+	}
+
+	bool ReadActorOpenSKPKeys(AActor* Actor, FString& OutSceneImportKey, FString& OutPlacementUid)
+	{
+		if (!Actor)
+		{
+			return false;
+		}
+		USceneComponent* RootComp = Actor->GetRootComponent();
+		if (!RootComp)
+		{
+			return false;
+		}
+		const UInterchangeAssetUserData* UserData = RootComp->GetAssetUserData<UInterchangeAssetUserData>();
+		if (!UserData)
+		{
+			return false;
+		}
+		const FString* FoundUid = UserData->MetaData.Find(UOpenSKPTranslator::PlacementUidAttributeKey);
+		if (!FoundUid || FoundUid->IsEmpty())
+		{
+			return false;
+		}
+		OutPlacementUid = *FoundUid;
+		if (const FString* FoundSceneKey = UserData->MetaData.Find(UOpenSKPTranslator::SceneImportKeyAttributeKey))
+		{
+			OutSceneImportKey = *FoundSceneKey;
+		}
+		return true;
+	}
+}
+
 UOpenSKPLevelPipeline::UOpenSKPLevelPipeline()
 {
 	PipelineDisplayName = TEXT("OpenSKP Level Pipeline");
+	ApplyFixedLevelReimportSettings();
+}
+
+void UOpenSKPLevelPipeline::ApplyFixedLevelReimportSettings()
+{
 	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
+	// OpenSKP performs its own single-transaction level reconciliation in ExecutePostImportPipeline
+	// so user material overrides, user components, user child actors, and tag/transform updates
+	// all follow SPEC section 10 cleanly.
+	ReimportPropertyStrategy = EReimportStrategyFlags::ApplyNoProperties;
+	bDeleteMissingActors = false;
+	bDeleteMissingAssets = false;
+	bForceReimportDeletedActors = false;
+	bForceReimportDeletedAssets = false;
+}
+
+void UOpenSKPLevelPipeline::ResetPendingReconcileState()
+{
+	CurrentSceneImportKey.Reset();
+	bDeferToReconciliation = false;
+	PendingReconcileNodes.Reset();
+	PreviousSceneActorPaths.Reset();
+	PendingSceneImportAsset.Reset();
+	PendingTargetLevel.Reset();
+	PendingRootActor.Reset();
 }
 
 void UOpenSKPLevelPipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)
 {
 	Super::AdjustSettingsForContext(ContextParams);
-	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
+	ApplyFixedLevelReimportSettings();
 }
 
 void UOpenSKPLevelPipeline::ExecutePipeline(
@@ -698,6 +1034,8 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 	const TArray<UInterchangeSourceData*>& InSourceDatas,
 	const FString& ContentBasePath)
 {
+	ResetPendingReconcileState();
+
 	// SPEC section 11: when translation failed before emitting any Interchange nodes, skip
 	// UInterchangeGenericLevelPipeline::ExecutePipeline so it does not create an empty
 	// SceneImport_<name> asset or cause ImportScene to report success.
@@ -706,7 +1044,7 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 		return;
 	}
 
-	SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
+	ApplyFixedLevelReimportSettings();
 	Super::ExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
 
 	if (!InBaseNodeContainer)
@@ -715,21 +1053,14 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 	}
 
 	// Ensure all OpenSKP user-defined attributes from translated UInterchangeSceneNode instances
-	// are present on their UInterchangeActorFactoryNode counterparts.
+	// are present on their UInterchangeActorFactoryNode counterparts, and map scene UID -> factory node.
+	TMap<FString, UInterchangeActorFactoryNode*> FactoryNodeByTranslatedSceneUid;
 	InBaseNodeContainer->IterateNodesOfType<UInterchangeActorFactoryNode>(
-		[InBaseNodeContainer](const FString& NodeUid, UInterchangeActorFactoryNode* ActorFactoryNode)
+		[InBaseNodeContainer, &FactoryNodeByTranslatedSceneUid](
+			const FString& NodeUid,
+			UInterchangeActorFactoryNode* ActorFactoryNode)
 		{
 			if (!ActorFactoryNode)
-			{
-				return;
-			}
-			FString ExistingTag;
-			FString PayloadKey;
-			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
-				ActorFactoryNode,
-				UOpenSKPTranslator::SketchUpTagAttributeKey,
-				ExistingTag,
-				PayloadKey))
 			{
 				return;
 			}
@@ -754,14 +1085,204 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 					}
 				}
 			}
+
 			if (TranslatedNode)
 			{
-				UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(
-					TranslatedNode,
+				FactoryNodeByTranslatedSceneUid.Add(TranslatedNode->GetUniqueID(), ActorFactoryNode);
+
+				FString ExistingPlacementUid;
+				FString PayloadKey;
+				if (!UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
 					ActorFactoryNode,
-					/*bAddSourceNodeName=*/false);
+					UOpenSKPTranslator::PlacementUidAttributeKey,
+					ExistingPlacementUid,
+					PayloadKey))
+				{
+					UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(
+						TranslatedNode,
+						ActorFactoryNode,
+						/*bAddSourceNodeName=*/false);
+				}
 			}
 		});
+
+	// Identify the SceneImport_<model> asset key for this import and check if a previous import exists.
+	UInterchangeSceneImportAsset* ExistingSceneImportAsset =
+		Cast<UInterchangeSceneImportAsset>(CacheContextParam.ReimportAsset);
+	if (ExistingSceneImportAsset)
+	{
+		CurrentSceneImportKey = ExistingSceneImportAsset->GetOutermost()->GetName();
+	}
+#if WITH_EDITORONLY_DATA
+	else if (SceneImportFactoryNode)
+	{
+		FString SubPath;
+		SceneImportFactoryNode->GetCustomSubPath(SubPath);
+		const FString AssetName = SceneImportFactoryNode->GetAssetName();
+		const FString PackagePath = BuildNormalizedPackagePath(ContentBasePath, SubPath, AssetName);
+		if (!PackagePath.IsEmpty())
+		{
+			CurrentSceneImportKey = PackagePath;
+			const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackagePath, *AssetName);
+			ExistingSceneImportAsset = FindObject<UInterchangeSceneImportAsset>(nullptr, *ObjectPath);
+			if (!ExistingSceneImportAsset && FPackageName::DoesPackageExist(PackagePath))
+			{
+				ExistingSceneImportAsset = LoadObject<UInterchangeSceneImportAsset>(nullptr, *ObjectPath);
+			}
+		}
+	}
+#endif
+
+	if (ExistingSceneImportAsset)
+	{
+		PendingSceneImportAsset = ExistingSceneImportAsset;
+		ExistingSceneImportAsset->GetSceneSoftObjectPaths(PreviousSceneActorPaths);
+	}
+
+	// Build depth-first parent-before-child reconciliation specs from the translated UInterchangeSceneNodes.
+	TArray<const UInterchangeSceneNode*> RootSceneNodes;
+	InBaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>(
+		[&RootSceneNodes](const FString&, UInterchangeSceneNode* SceneNode)
+		{
+			if (SceneNode && SceneNode->GetParentUid().IsEmpty())
+			{
+				RootSceneNodes.Add(SceneNode);
+			}
+		});
+
+	TFunction<void(const UInterchangeSceneNode*, const FString&)> CollectSpecs =
+		[&](const UInterchangeSceneNode* SceneNode, const FString& ParentPlacementUid)
+	{
+		if (!SceneNode)
+		{
+			return;
+		}
+		UInterchangeActorFactoryNode* ActorFactoryNode =
+			FactoryNodeByTranslatedSceneUid.FindRef(SceneNode->GetUniqueID());
+		if (!ActorFactoryNode)
+		{
+			return;
+		}
+
+		FReconcileNodeSpec Spec;
+		Spec.ActorFactoryNodeUid = ActorFactoryNode->GetUniqueID();
+		Spec.ParentPlacementUid = ParentPlacementUid;
+
+		FString PayloadKey;
+		if (!UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+			SceneNode,
+			UOpenSKPTranslator::PlacementUidAttributeKey,
+			Spec.PlacementUid,
+			PayloadKey) || Spec.PlacementUid.IsEmpty())
+		{
+			Spec.PlacementUid = SceneNode->GetUniqueID();
+		}
+
+		if (!UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+			SceneNode,
+			UOpenSKPTranslator::SketchUpNameAttributeKey,
+			Spec.ActorLabel,
+			PayloadKey) || Spec.ActorLabel.IsEmpty())
+		{
+			Spec.ActorLabel = SceneNode->GetDisplayLabel();
+		}
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+			SceneNode,
+			UOpenSKPTranslator::SketchUpDefinitionAttributeKey,
+			Spec.SketchUpDefinition,
+			PayloadKey);
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+			SceneNode,
+			UOpenSKPTranslator::SketchUpNameIsGeneratedAttributeKey,
+			Spec.bNameIsGenerated,
+			PayloadKey);
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+			SceneNode,
+			UOpenSKPTranslator::SketchUpTagAttributeKey,
+			Spec.SketchUpTag,
+			PayloadKey);
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+			SceneNode,
+			UOpenSKPTranslator::SketchUpHiddenAttributeKey,
+			Spec.bHidden,
+			PayloadKey);
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+			SceneNode,
+			UOpenSKPTranslator::SketchUpTagHiddenAttributeKey,
+			Spec.bTagHidden,
+			PayloadKey);
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+			SceneNode,
+			UOpenSKPTranslator::SketchUpAncestorHiddenAttributeKey,
+			Spec.bAncestorHidden,
+			PayloadKey);
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+			SceneNode,
+			UOpenSKPTranslator::EffectiveVisibleAttributeKey,
+			Spec.bEffectiveVisible,
+			PayloadKey);
+
+		if (!SceneNode->GetCustomLocalTransform(Spec.LocalTransform))
+		{
+			ActorFactoryNode->GetCustomLocalTransform(Spec.LocalTransform);
+		}
+
+		if (const UInterchangeMeshActorFactoryNode* MeshActorFactoryNode =
+			Cast<UInterchangeMeshActorFactoryNode>(ActorFactoryNode))
+		{
+			if (MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(Spec.MeshFactoryNodeUid) &&
+				!Spec.MeshFactoryNodeUid.IsEmpty())
+			{
+				Spec.bHasMesh = true;
+			}
+		}
+
+		PendingReconcileNodes.Add(Spec);
+
+		const TArray<FString> ChildUids = InBaseNodeContainer->GetNodeChildrenUids(SceneNode->GetUniqueID());
+		for (const FString& ChildUid : ChildUids)
+		{
+			if (const UInterchangeSceneNode* ChildSceneNode =
+				Cast<UInterchangeSceneNode>(InBaseNodeContainer->GetNode(ChildUid)))
+			{
+				CollectSpecs(ChildSceneNode, Spec.PlacementUid);
+			}
+		}
+	};
+
+	for (const UInterchangeSceneNode* RootNode : RootSceneNodes)
+	{
+		CollectSpecs(RootNode, FString());
+	}
+
+	// If a previous SceneImport_<model> exists (either via SceneImport -> Reimport or via
+	// File -> Import Into Level a second time), keep only the root actor factory node enabled
+	// so Interchange supplies the exact TargetLevel, and reconcile all child actors cleanly in
+	// one transaction once SceneImport_<model> finishes in ExecutePostImportPipeline.
+	const bool bShouldReconcile =
+		(ExistingSceneImportAsset != nullptr || bIsReimportContext) && PendingReconcileNodes.Num() > 0;
+	if (bShouldReconcile)
+	{
+		bDeferToReconciliation = true;
+		const FString RootFactoryUid = PendingReconcileNodes[0].ActorFactoryNodeUid;
+		InBaseNodeContainer->IterateNodesOfType<UInterchangeActorFactoryNode>(
+			[&RootFactoryUid](const FString&, UInterchangeActorFactoryNode* ActorFactoryNode)
+			{
+				if (!ActorFactoryNode)
+				{
+					return;
+				}
+				if (ActorFactoryNode->GetUniqueID() == RootFactoryUid)
+				{
+					ActorFactoryNode->SetEnabled(true);
+					ActorFactoryNode->SetForceNodeReimport();
+				}
+				else
+				{
+					ActorFactoryNode->SetEnabled(false);
+				}
+			});
+	}
 }
 
 void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
@@ -772,201 +1293,525 @@ void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
 {
 	Super::ExecutePostImportPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 
-	AActor* SpawnedActor = Cast<AActor>(CreatedAsset);
-	if (!SpawnedActor)
+	if (!InBaseNodeContainer || !CreatedAsset)
 	{
 		return;
 	}
 
-	const UInterchangeBaseNode* FactoryNode = InBaseNodeContainer ? InBaseNodeContainer->GetNode(NodeKey) : nullptr;
-	UInterchangeAssetUserData* RootUserData = nullptr;
-	if (USceneComponent* RootComp = SpawnedActor->GetRootComponent())
+	// 1. Actor post-import callback:
+	if (AActor* SpawnedActor = Cast<AActor>(CreatedAsset))
 	{
-		RootUserData = RootComp->GetAssetUserData<UInterchangeAssetUserData>();
-		if (!RootUserData && FactoryNode)
+		if (bDeferToReconciliation)
 		{
-			RootUserData = NewObject<UInterchangeAssetUserData>(RootComp);
-			RootComp->AddAssetUserData(RootUserData);
+			// Only the root actor runs during deferred reconciliation; capture TargetLevel and
+			// defer all actor edits to the single-transaction pass on UInterchangeSceneImportAsset.
+			PendingRootActor = SpawnedActor;
+			PendingTargetLevel = SpawnedActor->GetLevel();
+			return;
 		}
+
+		const UInterchangeBaseNode* FactoryNode = InBaseNodeContainer->GetNode(NodeKey);
+		UInterchangeAssetUserData* ExistingUserData = nullptr;
+		if (USceneComponent* RootComp = SpawnedActor->GetRootComponent())
+		{
+			ExistingUserData = RootComp->GetAssetUserData<UInterchangeAssetUserData>();
+		}
+
+		auto ReadStringAttr = [&](const TCHAR* Key, FString& OutVal) -> bool
+		{
+			if (FactoryNode)
+			{
+				FString PayloadKey;
+				if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+					FactoryNode,
+					Key,
+					OutVal,
+					PayloadKey))
+				{
+					return true;
+				}
+			}
+			if (ExistingUserData)
+			{
+				if (const FString* Found = ExistingUserData->MetaData.Find(Key))
+				{
+					OutVal = *Found;
+					return true;
+				}
+			}
+			return false;
+		};
+
+		auto ReadBoolAttr = [&](const TCHAR* Key, bool& OutVal) -> bool
+		{
+			if (FactoryNode)
+			{
+				FString PayloadKey;
+				if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+					FactoryNode,
+					Key,
+					OutVal,
+					PayloadKey))
+				{
+					return true;
+				}
+			}
+			if (ExistingUserData)
+			{
+				if (const FString* Found = ExistingUserData->MetaData.Find(Key))
+				{
+					OutVal = Found->Equals(TEXT("true"), ESearchCase::IgnoreCase) || *Found == TEXT("1");
+					return true;
+				}
+			}
+			return false;
+		};
+
+		FString PlacementUid;
+		ReadStringAttr(UOpenSKPTranslator::PlacementUidAttributeKey, PlacementUid);
+
+		FString DesiredLabel;
+		ReadStringAttr(UOpenSKPTranslator::SketchUpNameAttributeKey, DesiredLabel);
+
+		FString SketchUpDefinition;
+		ReadStringAttr(UOpenSKPTranslator::SketchUpDefinitionAttributeKey, SketchUpDefinition);
+
+		bool bNameIsGenerated = false;
+		ReadBoolAttr(UOpenSKPTranslator::SketchUpNameIsGeneratedAttributeKey, bNameIsGenerated);
+
+		FString SketchUpTag;
+		const bool bHasTagAttr = ReadStringAttr(UOpenSKPTranslator::SketchUpTagAttributeKey, SketchUpTag);
+
+		bool bInstanceHidden = false;
+		const bool bHasHiddenAttr = ReadBoolAttr(UOpenSKPTranslator::SketchUpHiddenAttributeKey, bInstanceHidden);
+
+		bool bTagHidden = false;
+		const bool bHasTagHiddenAttr = ReadBoolAttr(UOpenSKPTranslator::SketchUpTagHiddenAttributeKey, bTagHidden);
+
+		bool bAncestorHidden = false;
+		const bool bHasAncestorHiddenAttr =
+			ReadBoolAttr(UOpenSKPTranslator::SketchUpAncestorHiddenAttributeKey, bAncestorHidden);
+
+		bool bEffectiveVisible = true;
+		const bool bHasEffectiveVisibleAttr =
+			ReadBoolAttr(UOpenSKPTranslator::EffectiveVisibleAttributeKey, bEffectiveVisible);
+
+		ApplyOpenSKPActorMetadataTagAndVisibility(
+			SpawnedActor,
+			CurrentSceneImportKey,
+			PlacementUid,
+			DesiredLabel,
+			SketchUpDefinition,
+			bNameIsGenerated,
+			SketchUpTag,
+			bHasTagAttr,
+			bInstanceHidden,
+			bTagHidden,
+			bAncestorHidden,
+			bEffectiveVisible,
+			bHasEffectiveVisibleAttr || bHasHiddenAttr || bHasTagHiddenAttr || bHasAncestorHiddenAttr);
+		return;
 	}
 
-	auto ReadStringAttr = [&](const TCHAR* Key, FString& OutVal) -> bool
+	// 2. Capture UInterchangeSceneImportAsset so ExecutePostBroadcastPipeline can update its
+	// stored NodeContainer & SceneObjects after all assets and the root actor have finalized.
+	if (UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(CreatedAsset))
 	{
-		if (FactoryNode)
-		{
-			FString PayloadKey;
-			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
-				FactoryNode,
-				Key,
-				OutVal,
-				PayloadKey))
-			{
-				if (RootUserData)
-				{
-					RootUserData->MetaData.Add(Key, OutVal);
-				}
-				return true;
-			}
-		}
-		if (RootUserData)
-		{
-			if (const FString* Found = RootUserData->MetaData.Find(Key))
-			{
-				OutVal = *Found;
-				return true;
-			}
-		}
-		return false;
-	};
+		PendingSceneImportAsset = SceneImportAsset;
+	}
+}
 
-	auto ReadBoolAttr = [&](const TCHAR* Key, bool& OutVal) -> bool
-	{
-		if (FactoryNode)
-		{
-			FString PayloadKey;
-			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
-				FactoryNode,
-				Key,
-				OutVal,
-				PayloadKey))
-			{
-				if (RootUserData)
-				{
-					RootUserData->MetaData.Add(Key, OutVal ? TEXT("true") : TEXT("false"));
-				}
-				return true;
-			}
-		}
-		if (RootUserData)
-		{
-			if (const FString* Found = RootUserData->MetaData.Find(Key))
-			{
-				OutVal = Found->Equals(TEXT("true"), ESearchCase::IgnoreCase) || *Found == TEXT("1");
-				return true;
-			}
-		}
-		return false;
-	};
+void UOpenSKPLevelPipeline::ExecutePostBroadcastPipeline(
+	const UInterchangeBaseNodeContainer* InBaseNodeContainer,
+	const FString& NodeKey,
+	UObject* CreatedAsset,
+	bool bIsAReimport)
+{
+	Super::ExecutePostBroadcastPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
 
-	// UInterchangeGenericLevelPipeline sanitizes spaces to underscores when naming spawned actors.
-	// Restore the exact SketchUp name from OpenSKP.SketchUpName so actor labels keep spaces and
-	// repeated sibling labels unchanged (for example 40 actors all labelled "Deck board"; SPEC section 8).
-	FString DesiredLabel;
-	if (ReadStringAttr(UOpenSKPTranslator::SketchUpNameAttributeKey, DesiredLabel) && !DesiredLabel.IsEmpty())
+	if (!InBaseNodeContainer || !CreatedAsset)
 	{
-		SpawnedActor->SetActorLabel(DesiredLabel, /*bMarkDirty=*/false);
+		return;
 	}
 
-	// Ensure string & bool metadata attributes stay mirrored on RootComponent's UInterchangeAssetUserData.
-	FString DummyDef;
-	ReadStringAttr(UOpenSKPTranslator::SketchUpDefinitionAttributeKey, DummyDef);
-	bool bDummyGenerated = false;
-	ReadBoolAttr(UOpenSKPTranslator::SketchUpNameIsGeneratedAttributeKey, bDummyGenerated);
-
-	// SPEC section 9 (D-16): register the actor's SketchUp tag as an Unreal Layer and apply visibility.
-	FString SketchUpTag;
-	const bool bHasTagAttr = ReadStringAttr(UOpenSKPTranslator::SketchUpTagAttributeKey, SketchUpTag);
-
-	bool bInstanceHidden = false;
-	const bool bHasHiddenAttr = ReadBoolAttr(UOpenSKPTranslator::SketchUpHiddenAttributeKey, bInstanceHidden);
-
-	bool bTagHidden = false;
-	const bool bHasTagHiddenAttr = ReadBoolAttr(UOpenSKPTranslator::SketchUpTagHiddenAttributeKey, bTagHidden);
-
-	bool bAncestorHidden = false;
-	const bool bHasAncestorHiddenAttr =
-		ReadBoolAttr(UOpenSKPTranslator::SketchUpAncestorHiddenAttributeKey, bAncestorHidden);
-
-	bool bEffectiveVisible = true;
-	const bool bHasEffectiveVisibleAttr =
-		ReadBoolAttr(UOpenSKPTranslator::EffectiveVisibleAttributeKey, bEffectiveVisible);
-
-	if (bHasTagAttr && !SketchUpTag.IsEmpty())
+	if (UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(CreatedAsset))
 	{
-		const FName LayerFName(*SketchUpTag);
+		PendingSceneImportAsset = SceneImportAsset;
+		// When reimporting SceneImport_<model> directly (FReimportManager::Reimport), Interchange
+		// completes all imported assets and may skip the ImportedSceneObjects pass when no actor
+		// factory node re-spawns. Run deferred reconciliation here once SceneImport_<model> finishes.
+		if (bDeferToReconciliation && CacheContextParam.ReimportAsset == SceneImportAsset)
+		{
+			RunDeferredLevelReconciliation(InBaseNodeContainer);
+		}
+		return;
+	}
+
+	if (!bDeferToReconciliation)
+	{
+		return;
+	}
+
+	// Interchange always completes all ImportedAssets (including UInterchangeSceneImportAsset)
+	// before iterating ImportedSceneObjects (our enabled root actor). Run reconciliation here
+	// once the root actor has supplied the exact TargetLevel and all assets are registered.
+	if (AActor* SpawnedActor = Cast<AActor>(CreatedAsset))
+	{
+		PendingRootActor = SpawnedActor;
+		PendingTargetLevel = SpawnedActor->GetLevel();
+		RunDeferredLevelReconciliation(InBaseNodeContainer);
+	}
+}
+
+void UOpenSKPLevelPipeline::RunDeferredLevelReconciliation(
+	const UInterchangeBaseNodeContainer* InBaseNodeContainer)
+{
+	if (!InBaseNodeContainer || !bDeferToReconciliation || PendingReconcileNodes.Num() == 0)
+	{
+		ResetPendingReconcileState();
+		return;
+	}
+
+	UInterchangeSceneImportAsset* SceneImportAsset = PendingSceneImportAsset.Get();
+	if (!SceneImportAsset && !CurrentSceneImportKey.IsEmpty())
+	{
+		const FString AssetName = FPackageName::GetLongPackageAssetName(CurrentSceneImportKey);
+		const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *CurrentSceneImportKey, *AssetName);
+		SceneImportAsset = FindObject<UInterchangeSceneImportAsset>(nullptr, *ObjectPath);
+	}
+
+	const FString SceneKey = !CurrentSceneImportKey.IsEmpty()
+		? CurrentSceneImportKey
+		: (SceneImportAsset ? SceneImportAsset->GetOutermost()->GetName() : FString());
+
+	ULevel* TargetLevel = PendingTargetLevel.Get();
+	if (!TargetLevel)
+	{
+		for (const FSoftObjectPath& PrevPath : PreviousSceneActorPaths)
+		{
+			if (AActor* PrevActor = Cast<AActor>(PrevPath.ResolveObject()))
+			{
+				if (IsValid(PrevActor) && PrevActor->GetLevel())
+				{
+					TargetLevel = PrevActor->GetLevel();
+					break;
+				}
+			}
+		}
+	}
 #if WITH_EDITOR
-		ULayersSubsystem* LayersSub = GEditor ? GEditor->GetEditorSubsystem<ULayersSubsystem>() : nullptr;
-		if (LayersSub && SpawnedActor->GetWorld() && LayersSub->GetWorld() == SpawnedActor->GetWorld())
+	if (!TargetLevel && GEditor)
+	{
+		if (UWorld* EditorWorld = GEditor->GetEditorWorldContext().World())
 		{
-			if (SpawnedActor->Layers.Contains(LayerFName))
+			TargetLevel = EditorWorld->PersistentLevel;
+		}
+	}
+#endif
+
+	UWorld* TargetWorld = TargetLevel ? TargetLevel->OwningWorld : nullptr;
+	if (!TargetLevel || !TargetWorld)
+	{
+		ResetPendingReconcileState();
+		return;
+	}
+
+	// Collect existing imported actors in TargetLevel belonging to this SceneImport_<model>.
+	TSet<FSoftObjectPath> PrevPathSet(PreviousSceneActorPaths);
+	TMap<FString, AActor*> ExistingByPlacementUid;
+	TSet<AActor*> AllOldImportedActors;
+	AActor* RootActorFromInterchange = PendingRootActor.Get();
+
+	for (AActor* LevelActor : TargetLevel->Actors)
+	{
+		if (!IsValid(LevelActor))
+		{
+			continue;
+		}
+		FString ActorSceneKey;
+		FString ActorPlacementUid;
+		const bool bHasOpenSKPKeys = ReadActorOpenSKPKeys(LevelActor, ActorSceneKey, ActorPlacementUid);
+		const bool bMatchesByKey = bHasOpenSKPKeys && !SceneKey.IsEmpty() && ActorSceneKey.Equals(SceneKey, ESearchCase::IgnoreCase);
+		const bool bMatchesByPrevPath = bHasOpenSKPKeys && PrevPathSet.Contains(FSoftObjectPath(LevelActor));
+
+		if (bMatchesByKey || bMatchesByPrevPath)
+		{
+			ExistingByPlacementUid.Add(ActorPlacementUid, LevelActor);
+			AllOldImportedActors.Add(LevelActor);
+		}
+	}
+
+	// If Interchange spawned a brand-new duplicate root actor during File -> Import Into Level,
+	// remove that temporary duplicate before opening the undo transaction when an existing root is
+	// already in TargetLevel; otherwise reuse it as the root for this level.
+	if (IsValid(RootActorFromInterchange) && RootActorFromInterchange->GetLevel() == TargetLevel)
+	{
+		const FString RootPlacementUid = PendingReconcileNodes[0].PlacementUid;
+		AActor* ExistingRoot = ExistingByPlacementUid.FindRef(RootPlacementUid);
+		if (ExistingRoot && ExistingRoot != RootActorFromInterchange)
+		{
+			TargetWorld->EditorDestroyActor(RootActorFromInterchange, /*bShouldModifyLevel=*/false);
+		}
+		else if (!ExistingRoot)
+		{
+			ExistingByPlacementUid.Add(RootPlacementUid, RootActorFromInterchange);
+			AllOldImportedActors.Add(RootActorFromInterchange);
+		}
+	}
+
+	// Reconcile the entire actor tree inside one editor Undo transaction (SPEC section 10).
+	{
+#if WITH_EDITOR
+		TUniquePtr<FScopedTransaction> ScopedTransaction;
+		if (GEditor && !GIsTransacting)
+		{
+			ScopedTransaction = MakeUnique<FScopedTransaction>(
+				NSLOCTEXT("OpenSKPImporter", "ReimportSketchUpScene", "Reimport SketchUp Scene"));
+		}
+#endif
+		TargetLevel->Modify();
+
+		TMap<FString, AActor*> ReconciledByUid;
+		TSet<AActor*> ReconciledActorSet;
+		TArray<AActor*> ReplacedClassActors;
+
+		for (const FReconcileNodeSpec& Spec : PendingReconcileNodes)
+		{
+			UStaticMesh* DesiredMesh = nullptr;
+			if (Spec.bHasMesh && !Spec.MeshFactoryNodeUid.IsEmpty())
 			{
-				LayersSub->InitializeNewActorLayers(SpawnedActor);
+				if (const UInterchangeFactoryBaseNode* MeshFactoryNode =
+					InBaseNodeContainer->GetFactoryNode(Spec.MeshFactoryNodeUid))
+				{
+					FSoftObjectPath MeshRefPath;
+					if (MeshFactoryNode->GetCustomReferenceObject(MeshRefPath))
+					{
+						DesiredMesh = Cast<UStaticMesh>(MeshRefPath.TryLoad());
+					}
+				}
+			}
+
+			UClass* DesiredActorClass = Spec.bHasMesh ? AStaticMeshActor::StaticClass() : AActor::StaticClass();
+			AActor* ExistingActor = ExistingByPlacementUid.FindRef(Spec.PlacementUid);
+			AActor* TargetActor = nullptr;
+			bool bReusedExisting = false;
+
+			if (IsValid(ExistingActor) && ExistingActor->GetClass() == DesiredActorClass)
+			{
+				TargetActor = ExistingActor;
+				bReusedExisting = true;
+				TargetActor->Modify();
 			}
 			else
 			{
-				LayersSub->AddActorToLayer(SpawnedActor, LayerFName);
-			}
-			SpawnedActor->Layers.AddUnique(LayerFName);
-
-			if (!LayersSub->IsLayer(LayerFName))
-			{
-				LayersSub->DisassociateActorFromLayers(SpawnedActor);
-				SpawnedActor->Layers.Remove(LayerFName);
-				LayersSub->AddActorToLayer(SpawnedActor, LayerFName);
-				SpawnedActor->Layers.AddUnique(LayerFName);
-			}
-
-			if (ULayer* Layer = LayersSub->GetLayer(LayerFName))
-			{
-				if (Layer->IsVisible() != !bTagHidden)
+				if (IsValid(ExistingActor))
 				{
-					LayersSub->SetLayerVisibility(LayerFName, !bTagHidden);
+					ReplacedClassActors.Add(ExistingActor);
+				}
+
+				FActorSpawnParameters SpawnParams;
+				SpawnParams.OverrideLevel = TargetLevel;
+				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				TargetActor = TargetWorld->SpawnActor<AActor>(
+					DesiredActorClass,
+					FVector::ZeroVector,
+					FRotator::ZeroRotator,
+					SpawnParams);
+				if (!TargetActor)
+				{
+					continue;
+				}
+
+				if (!TargetActor->GetRootComponent())
+				{
+					USceneComponent* NewRoot = NewObject<USceneComponent>(
+						TargetActor,
+						USceneComponent::GetDefaultSceneRootVariableName(),
+						RF_Transactional);
+					TargetActor->SetRootComponent(NewRoot);
+					TargetActor->AddInstanceComponent(NewRoot);
+					NewRoot->RegisterComponent();
+					NewRoot->SetMobility(EComponentMobility::Static);
 				}
 			}
 
-			bool bSelectionChanged = false;
-			bool bActorModified = false;
-			LayersSub->UpdateActorVisibility(
-				SpawnedActor,
-				bSelectionChanged,
-				bActorModified,
-				/*bNotifySelectionChange=*/false,
-				/*bRedrawViewports=*/false);
-		}
-		else
-#endif
-		{
-			SpawnedActor->Layers.AddUnique(LayerFName);
+			USceneComponent* RootComp = TargetActor->GetRootComponent();
+			if (RootComp)
+			{
+				RootComp->Modify();
+			}
+
+			// Update StaticMesh on AStaticMeshActor without touching user material overrides.
+			if (AStaticMeshActor* StaticMeshActor = Cast<AStaticMeshActor>(TargetActor))
+			{
+				if (UStaticMeshComponent* SMC = StaticMeshActor->GetStaticMeshComponent())
+				{
+					if (DesiredMesh)
+					{
+						if (SMC->GetStaticMesh() != DesiredMesh)
+						{
+							SMC->Modify();
+							SMC->SetStaticMesh(DesiredMesh);
+						}
+						DesiredMesh->CalculateExtendedBounds();
+						SMC->UpdateBounds();
+						SMC->MarkRenderStateDirty();
+					}
+				}
+			}
+
+			// Attach under parent and apply the SketchUp local transform (resetting user-moved actors).
+			AActor* ParentActor = !Spec.ParentPlacementUid.IsEmpty()
+				? ReconciledByUid.FindRef(Spec.ParentPlacementUid)
+				: nullptr;
+
+			if (RootComp)
+			{
+				EComponentMobility::Type TargetMobility = bReusedExisting
+					? RootComp->Mobility.GetValue()
+					: EComponentMobility::Static;
+				if (ParentActor && ParentActor->GetRootComponent())
+				{
+					const EComponentMobility::Type ParentMobility = ParentActor->GetRootComponent()->Mobility.GetValue();
+					if (static_cast<uint8>(ParentMobility) > static_cast<uint8>(TargetMobility))
+					{
+						TargetMobility = ParentMobility;
+					}
+				}
+
+				RootComp->SetMobility(EComponentMobility::Movable);
+
+				if (ParentActor)
+				{
+					if (!TargetActor->IsAttachedTo(ParentActor))
+					{
+						TargetActor->AttachToActor(ParentActor, FAttachmentTransformRules::KeepRelativeTransform);
+					}
+				}
+				else if (TargetActor->GetAttachParentActor() != nullptr)
+				{
+					TargetActor->DetachFromActor(FDetachmentTransformRules::KeepRelativeTransform);
+				}
+
+				RootComp->SetRelativeTransform(Spec.LocalTransform);
+				RootComp->SetMobility(TargetMobility);
+				RootComp->UpdateComponentToWorld();
+			}
+
+			const bool bIsRoot = Spec.ParentPlacementUid.IsEmpty();
+			ApplyOpenSKPActorMetadataTagAndVisibility(
+				TargetActor,
+				SceneKey,
+				Spec.PlacementUid,
+				Spec.ActorLabel,
+				Spec.SketchUpDefinition,
+				Spec.bNameIsGenerated,
+				Spec.SketchUpTag,
+				/*bHasTagAttr=*/!bIsRoot,
+				Spec.bHidden,
+				Spec.bTagHidden,
+				Spec.bAncestorHidden,
+				Spec.bEffectiveVisible,
+				/*bHasVisibilityAttrs=*/true);
+
+			ReconciledByUid.Add(Spec.PlacementUid, TargetActor);
+			ReconciledActorSet.Add(TargetActor);
 		}
 
-		// Persist layer visibility metadata on ULevel (since UWorld::Layers is UPROPERTY(Transient) in UE 5.8)
-		// so switched-off ULayer states survive Save Level and reopening the map.
-		if (ULevel* ActorLevel = SpawnedActor->GetLevel())
+		// Delete only the imported actors removed from SketchUp (and class-replaced actors).
+		// Detach any user-added child actors first so user actors always stay in the level.
+		TArray<AActor*> ActorsToRemove;
+		for (const TPair<FString, AActor*>& OldPair : ExistingByPlacementUid)
 		{
-			UInterchangeAssetUserData* LevelUserData = ActorLevel->GetAssetUserData<UInterchangeAssetUserData>();
-			if (!LevelUserData)
+			if (IsValid(OldPair.Value) && !ReconciledActorSet.Contains(OldPair.Value))
 			{
-				LevelUserData = NewObject<UInterchangeAssetUserData>(ActorLevel);
-				ActorLevel->AddAssetUserData(LevelUserData);
+				ActorsToRemove.Add(OldPair.Value);
 			}
-			LevelUserData->MetaData.Add(FOpenSKPImporterModule::ManageLayerVisibilityKey, TEXT("true"));
-			const FString ImportedLayerKey = FString(FOpenSKPImporterModule::ImportedLayerKeyPrefix) + SketchUpTag;
-			LevelUserData->MetaData.Add(ImportedLayerKey, TEXT("true"));
-			const FString HiddenLayerKey = FString(FOpenSKPImporterModule::HiddenLayerKeyPrefix) + SketchUpTag;
-			if (bTagHidden)
+		}
+		for (AActor* ReplacedActor : ReplacedClassActors)
+		{
+			if (IsValid(ReplacedActor) && !ReconciledActorSet.Contains(ReplacedActor))
 			{
-				LevelUserData->MetaData.Add(HiddenLayerKey, TEXT("true"));
+				ActorsToRemove.AddUnique(ReplacedActor);
 			}
-			else
+		}
+
+		for (AActor* OldActor : ActorsToRemove)
+		{
+			OldActor->Modify();
+			if (USceneComponent* OldRoot = OldActor->GetRootComponent())
 			{
-				LevelUserData->MetaData.Remove(HiddenLayerKey);
+				OldRoot->Modify();
 			}
+
+			TArray<AActor*> DirectChildren;
+			OldActor->GetAttachedActors(DirectChildren, /*bResetArray=*/true, /*bRecursivelyIncludeAttachedActors=*/false);
+			for (AActor* Child : DirectChildren)
+			{
+				if (!IsValid(Child) || AllOldImportedActors.Contains(Child) || ReconciledActorSet.Contains(Child))
+				{
+					continue;
+				}
+				// User-added child actor under a deleted imported actor: preserve it in world space.
+				Child->Modify();
+				if (USceneComponent* ChildRoot = Child->GetRootComponent())
+				{
+					ChildRoot->SetFlags(RF_Transactional);
+					ChildRoot->Modify();
+				}
+				AActor* SurvivingAncestor = OldActor->GetAttachParentActor();
+				while (SurvivingAncestor && !ReconciledActorSet.Contains(SurvivingAncestor))
+				{
+					SurvivingAncestor = SurvivingAncestor->GetAttachParentActor();
+				}
+				if (IsValid(SurvivingAncestor))
+				{
+					SurvivingAncestor->Modify();
+					if (USceneComponent* AncestorRoot = SurvivingAncestor->GetRootComponent())
+					{
+						AncestorRoot->Modify();
+					}
+					Child->AttachToActor(SurvivingAncestor, FAttachmentTransformRules::KeepWorldTransform);
+				}
+				else
+				{
+					Child->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+				}
+			}
+
+			// Keep destroyed actors in the level's transaction buffer (no Rename to GetTransientPackage)
+			// so a single editor Undo cleanly restores deleted actors.
+			TargetWorld->EditorDestroyActor(OldActor, /*bShouldModifyLevel=*/true);
+		}
+
+		// Keep SceneImport_<model>'s stored node container & SceneObjects cache in sync with reconciled actors.
+#if WITH_EDITORONLY_DATA
+		if (SceneImportAsset && SceneImportAsset->AssetImportData)
+		{
+			if (UInterchangeBaseNodeContainer* StoredContainer = SceneImportAsset->AssetImportData->GetNodeContainer())
+			{
+				for (const FReconcileNodeSpec& Spec : PendingReconcileNodes)
+				{
+					AActor* ReconciledActor = ReconciledByUid.FindRef(Spec.PlacementUid);
+					if (!IsValid(ReconciledActor))
+					{
+						continue;
+					}
+					if (UInterchangeActorFactoryNode* StoredActorNode =
+						Cast<UInterchangeActorFactoryNode>(StoredContainer->GetFactoryNode(Spec.ActorFactoryNodeUid)))
+					{
+						StoredActorNode->SetEnabled(true);
+						StoredActorNode->SetCustomReferenceObject(FSoftObjectPath(ReconciledActor));
+					}
+				}
+			}
+		}
+#endif
+		if (SceneImportAsset)
+		{
+			SceneImportAsset->UpdateSceneObjects();
 		}
 	}
 
-	if (bHasEffectiveVisibleAttr || bHasHiddenAttr || bHasTagHiddenAttr || bHasAncestorHiddenAttr)
-	{
-		const bool bHiddenByInstanceOrAncestor =
-			bInstanceHidden || bAncestorHidden || (!bEffectiveVisible && !bTagHidden);
-#if WITH_EDITOR
-		// Persist instance / hidden-group visibility in bHiddenEd (saved on AActor and applied on map load)
-		// alongside SetIsTemporarilyHiddenInEditor for the active session, leaving tag-only hidden actors
-		// on ULayer visibility (bHiddenEd == false) so switching the Layer on shows them.
-		SpawnedActor->bHiddenEd = bHiddenByInstanceOrAncestor;
-		SpawnedActor->SetIsTemporarilyHiddenInEditor(bHiddenByInstanceOrAncestor);
-		SpawnedActor->SetIsHiddenEdLayer(bTagHidden);
-		SpawnedActor->MarkComponentsRenderStateDirty();
-#endif
-		SpawnedActor->SetActorHiddenInGame(!bEffectiveVisible);
-	}
+	ResetPendingReconcileState();
 }
