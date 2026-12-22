@@ -2203,6 +2203,158 @@ void TestPlacementIds(const std::filesystem::path& repo_root, TestContext& ctx) 
     }
 }
 
+void TestSkewedParts(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // 1. skewed.skp: verify exact bounds under Unreal's shear-free TRS hierarchy, shared baked mesh
+    // for placements with identical skew (Turned 30 deg + Mirrored turned 30 deg), corrected normals,
+    // and untouched unskewed parts (Reference + Aligned block).
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "skewed.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "skewed.json";
+        json expected;
+        if (LoadExpectedJson(json_path, expected, ctx)) {
+            const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+            ctx.Check(loaded.ok() && loaded.plan() != nullptr, "skewed.skp loaded");
+            if (loaded.ok() && loaded.plan() != nullptr) {
+                const ImportPlan& plan = *loaded.plan();
+                const json& counts = expected.at("counts");
+                ctx.CheckEq(plan.total_nodes, counts.at("nodes").get<std::size_t>(), "skewed total_nodes == 10");
+                ctx.CheckEq(plan.nodes_with_mesh, counts.at("nodes_with_mesh").get<std::size_t>(), "skewed nodes_with_mesh == 5");
+                ctx.CheckEq(plan.materials.size(), counts.at("materials").get<std::size_t>(), "skewed materials == 3");
+                ctx.CheckEq(plan.textures.size(), counts.at("textures").get<std::size_t>(), "skewed textures == 0");
+                ctx.CheckEq(plan.tags.size(), counts.at("tags").get<std::size_t>(), "skewed tags == 1");
+                ctx.CheckEq(plan.scene_count, counts.at("scenes").get<std::size_t>(), "skewed scenes == 2");
+
+                // Base Block (Reference + Aligned block) + Block_skewed (Turned 30 deg + Mirrored turned 30 deg)
+                // + Block_skewed_2 (Deep turned 40 deg) = 3 Static Mesh assets total.
+                ctx.CheckEq(plan.meshes.size(), std::size_t{3}, "skewed creates 3 meshes (1 base + 2 shared skewed variants)");
+                if (plan.meshes.size() == 3) {
+                    ctx.CheckEq(plan.meshes[0].asset_name, std::string("Block"), "skewed mesh[0] == Block");
+                    ctx.Check(!plan.meshes[0].is_skewed_variant, "skewed mesh[0] is not skewed variant");
+                    ctx.CheckEq(plan.meshes[0].placed_count, std::size_t{2}, "Block placed_count == 2 (Reference + Aligned)");
+
+                    ctx.CheckEq(plan.meshes[1].asset_name, std::string("Block_skewed"), "skewed mesh[1] == Block_skewed");
+                    ctx.Check(plan.meshes[1].is_skewed_variant, "skewed mesh[1] is skewed variant");
+                    ctx.CheckEq(
+                        plan.meshes[1].placed_count,
+                        std::size_t{2},
+                        "Block_skewed shared by Turned 30 deg and Mirrored turned 30 deg (placed_count == 2)");
+
+                    ctx.CheckEq(plan.meshes[2].asset_name, std::string("Block_skewed_2"), "skewed mesh[2] == Block_skewed_2");
+                    ctx.Check(plan.meshes[2].is_skewed_variant, "skewed mesh[2] is skewed variant");
+                    ctx.CheckEq(
+                        plan.meshes[2].placed_count,
+                        std::size_t{1},
+                        "Block_skewed_2 used by Deep turned 40 deg (placed_count == 1)");
+                }
+
+                // Verify every baked mesh's vertex normals match its baked triangle face normals (winding intact).
+                for (const PlannedMesh& mesh : plan.meshes) {
+                    for (const PlannedSection& sec : mesh.sections) {
+                        for (std::size_t k = 0; k + 2 < sec.indices.size(); k += 3) {
+                            const Vec3f& p0 = sec.positions_cm[sec.indices[k + 0]];
+                            const Vec3f& p1 = sec.positions_cm[sec.indices[k + 1]];
+                            const Vec3f& p2 = sec.positions_cm[sec.indices[k + 2]];
+                            const Vec3f gn = ComputeUnrealTriangleNormal(p0, p1, p2);
+                            for (std::size_t c = 0; c < 3; ++c) {
+                                const Vec3f& vn = sec.normals[sec.indices[k + c]];
+                                const double dot = static_cast<double>(gn.x) * vn.x +
+                                                   static_cast<double>(gn.y) * vn.y +
+                                                   static_cast<double>(gn.z) * vn.z;
+                                ctx.Check(dot > 0.999, "skewed baked normal aligns with geometric normal on " + mesh.asset_name);
+                            }
+                        }
+                    }
+                }
+
+                // Compute world bounds via Unreal's shear-free TRS hierarchy and compare with expected bounds.unreal_cm:
+                Vec3d trs_min{1e30, 1e30, 1e30};
+                Vec3d trs_max{-1e30, -1e30, -1e30};
+                auto walk_trs = [&](auto& self, const PlannedNode& node, const UnrealTRS& parent_trs) -> void {
+                    const UnrealTRS local_trs = DecomposeMatrixToUnrealTRS(node.local_matrix_ue);
+                    const UnrealTRS world_trs = ComposeUnrealTRS(local_trs, parent_trs);
+                    if (node.mesh_index.has_value() && *node.mesh_index < plan.meshes.size()) {
+                        const std::array<double, 16> m = UnrealTRSToRowMatrix(world_trs);
+                        for (const PlannedSection& sec : plan.meshes[*node.mesh_index].sections) {
+                            for (const Vec3f& p : sec.positions_cm) {
+                                const double wx = p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12];
+                                const double wy = p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13];
+                                const double wz = p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14];
+                                if (wx < trs_min.x) trs_min.x = wx;
+                                if (wy < trs_min.y) trs_min.y = wy;
+                                if (wz < trs_min.z) trs_min.z = wz;
+                                if (wx > trs_max.x) trs_max.x = wx;
+                                if (wy > trs_max.y) trs_max.y = wy;
+                                if (wz > trs_max.z) trs_max.z = wz;
+                            }
+                        }
+                    }
+                    for (const PlannedNode& child : node.children) {
+                        self(self, child, world_trs);
+                    }
+                };
+                UnrealTRS id_trs;
+                walk_trs(walk_trs, plan.root_node, id_trs);
+
+                const json& exp_bounds = expected.at("bounds").at("unreal_cm");
+                ctx.CheckNear(trs_min.x, exp_bounds.at("min")[0].get<double>(), 0.1, "skewed TRS bounds.min.x");
+                ctx.CheckNear(trs_min.y, exp_bounds.at("min")[1].get<double>(), 0.1, "skewed TRS bounds.min.y");
+                ctx.CheckNear(trs_min.z, exp_bounds.at("min")[2].get<double>(), 0.1, "skewed TRS bounds.min.z");
+                ctx.CheckNear(trs_max.x, exp_bounds.at("max")[0].get<double>(), 0.1, "skewed TRS bounds.max.x");
+                ctx.CheckNear(trs_max.y, exp_bounds.at("max")[1].get<double>(), 0.1, "skewed TRS bounds.max.y");
+                ctx.CheckNear(trs_max.z, exp_bounds.at("max")[2].get<double>(), 0.1, "skewed TRS bounds.max.z");
+            }
+        }
+    }
+
+    // 2. Compare the Unreal TRS world position of EVERY placed vertex (including every corner)
+    // against SketchUp's exact world position across ALL test models within 0.1 cm (#12 Done when).
+    const std::vector<std::string> all_models = {
+        "attributes",
+        "far_origin",
+        "garden_studio",
+        "garden_studio_su2017",
+        "garden_studio_su2025",
+        "hidden_tags",
+        "mirrored_scaled",
+        "nested_levels",
+        "reimport_before_2021",
+        "reimport_after_2021",
+        "reimport_before_classic",
+        "reimport_after_classic",
+        "skewed",
+        "two_sided",
+        "unpainted",
+    };
+
+    for (const std::string& stem : all_models) {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
+        double max_err_cm = -1.0;
+        std::size_t verts_checked = 0;
+        const bool ok = MeasureMaxUnrealTRSVertexErrorCm(PathToUtf8String(skp_path), max_err_cm, verts_checked);
+        ctx.Check(ok, "[" + stem + "] MeasureMaxUnrealTRSVertexErrorCm succeeded");
+        ctx.Check(verts_checked > 0, "[" + stem + "] checked > 0 placed vertices");
+        ctx.Check(
+            max_err_cm <= 0.1,
+            "[" + stem + "] max Unreal TRS vertex error <= 0.1 cm (got " + std::to_string(max_err_cm) + " cm)");
+
+        if (stem != "skewed") {
+            const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+            if (loaded.ok() && loaded.plan() != nullptr) {
+                std::size_t skewed_variant_count = 0;
+                for (const PlannedMesh& m : loaded.plan()->meshes) {
+                    if (m.is_skewed_variant) {
+                        ++skewed_variant_count;
+                    }
+                }
+                ctx.CheckEq(
+                    skewed_variant_count,
+                    std::size_t{0},
+                    "[" + stem + "] non-skewed model has 0 skewed mesh variants");
+            }
+        }
+    }
+}
+
 void TestAllTestModels(const std::filesystem::path& repo_root, TestContext& ctx) {
     const std::vector<std::string> stems = {
         "far_origin",
@@ -2293,6 +2445,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "placement_ids") {
         ran_any = true;
         TestPlacementIds(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "skewed_parts") {
+        ran_any = true;
+        TestSkewedParts(repo_root, ctx);
     }
     if (filter == "all" || filter == "all_test_models") {
         ran_any = true;

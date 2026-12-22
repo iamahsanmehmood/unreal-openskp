@@ -119,6 +119,11 @@ So SketchUp's blue axis stays up, and Y is flipped because Unreal is left-handed
 
 A node's `matrix` goes through the same change (M_Unreal = C · M · C⁻¹, where C swaps the second and third axes, and the translation × 100), so that a nested, rotated, scaled or mirrored placement lands exactly where SketchUp shows it. For a mirrored placement Unreal reverses the culling itself when the transform's determinant is negative; do not change the mesh for it.
 
+**Skewed placements (Decided, #12).** SketchUp allows a component or group to be rotated inside a parent that is stretched along one axis, producing shear that Unreal's `FTransform` (location, rotation, scale) cannot represent. `OpenSKPCore` simulates Unreal's `FTransform` hierarchy for every placement with a mesh and compares its vertices against SketchUp's exact world positions:
+
+- When every vertex lands within `0.01 cm`, nothing changes (all non-skewed placements and models without skewed parts keep the exact same meshes, names, and transforms).
+- When any vertex differs by more than `0.01 cm`, `OpenSKPCore` gives that placement a shear-free local transform under its parent (`R = identity`, `S = (±1, 1, 1)` preserving determinant parity, exact pivot translation) and bakes the residual linear transform `B = L_exact · L_child_ue⁻¹` (always `det(B) > 0`, so triangle winding stays intact) into a Static Mesh variant, transforming vertex normals by `(B⁻¹)ᵀ`. Placements sharing the same source mesh and quantized `B` reuse one Static Mesh asset.
+
 **Check.** The garden model's box in Unreal is from (−4000, −3000, 0) to (4000, 4000, 506.072) cm, within 0.1 cm. It is in [tests/expected/garden_studio.json](../tests/expected/garden_studio.json) under `bounds.unreal_cm`. The model is not mirrored: the deck is on the side SketchUp shows it. No face is inside out: with a one-sided test material, every wall is visible from outside. A level 1 test compares the triangle normals computed from the corners with the library's normals.
 
 The [baseline report](reports/baseline.md) found that Epic's Datasmith route puts the model in exactly the same place.
@@ -132,6 +137,7 @@ The [baseline report](reports/baseline.md) found that Epic's Datasmith route put
 | Geometry that is not in any component | One Static Mesh named after the file | Decided |
 | Every copy of a component (a node with `mesh_resource_id`) | A Static Mesh actor that uses the same asset | Decided |
 | The same component painted differently in two places | Two assets. The library already gives two resources (see `variant_key`). | Decided |
+| A placement skewed by rotation inside a non-uniformly stretched parent | A shared skewed Static Mesh variant (`<Name>_skewed`, `<Name>_skewed_2`, …) with the shear and corrected normals baked in (section 4). Placements with the same skew share one asset; unskewed placements keep the original asset. | Decided |
 
 - Normals and texture coordinates come from the library as they are. Do not recompute normals (D-18). Hard and soft edges follow from the library's vertex normals.
 - Do not rely on the order in which the library lists primitives or materials. It is not the same in every language version of OpenSKP (iamahsanmehmood/openskp#285), and the expected numbers were made with the Python one. Find things by name; that is why the slots are ordered A to Z. Where a material name repeats, find the material by name, colour and Two Sided together (section 8).
