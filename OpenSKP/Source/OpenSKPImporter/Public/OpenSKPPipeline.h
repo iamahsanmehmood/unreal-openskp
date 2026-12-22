@@ -9,6 +9,9 @@
 
 #include "OpenSKPPipeline.generated.h"
 
+class AActor;
+class UInterchangeSceneImportAsset;
+class ULevel;
 class UMaterialInstanceConstant;
 
 /**
@@ -36,6 +39,7 @@ protected:
 	void ApplyFixedImportRules();
 
 	bool IsReimportPipelineExecution() const;
+	bool IsSingleAssetReimportExecution() const;
 
 	virtual void ExecutePipeline(
 		UInterchangeBaseNodeContainer* InBaseNodeContainer,
@@ -54,8 +58,9 @@ private:
 
 /**
  * Dedicated Interchange level pipeline for SketchUp (.skp) scene imports (Import Into Level).
- * Spawns level actors under one root actor and restores exact SketchUp names (spaces and
- * repeated sibling labels kept unchanged; SPEC section 8) on AActor::GetActorLabel().
+ * Spawns level actors under one root actor, restores exact SketchUp names (SPEC section 8),
+ * applies SketchUp tags as actor Layers and visibility (SPEC section 9), and reconciles
+ * existing level actors in place on reimport or repeated Import Into Level (SPEC section 10).
  */
 UCLASS(BlueprintType, editinlinenew)
 class OPENSKPIMPORTER_API UOpenSKPLevelPipeline : public UInterchangeGenericLevelPipeline
@@ -68,6 +73,11 @@ public:
 	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 protected:
+	virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask) override
+	{
+		return false;
+	}
+
 	virtual void ExecutePipeline(
 		UInterchangeBaseNodeContainer* InBaseNodeContainer,
 		const TArray<UInterchangeSourceData*>& InSourceDatas,
@@ -78,4 +88,41 @@ protected:
 		const FString& NodeKey,
 		UObject* CreatedAsset,
 		bool bIsAReimport) override;
+
+	virtual void ExecutePostBroadcastPipeline(
+		const UInterchangeBaseNodeContainer* InBaseNodeContainer,
+		const FString& NodeKey,
+		UObject* CreatedAsset,
+		bool bIsAReimport) override;
+
+private:
+	struct FReconcileNodeSpec
+	{
+		FString PlacementUid;
+		FString ParentPlacementUid;
+		FString ActorFactoryNodeUid;
+		FString MeshFactoryNodeUid;
+		bool bHasMesh = false;
+		FTransform LocalTransform = FTransform::Identity;
+		FString ActorLabel;
+		FString SketchUpDefinition;
+		bool bNameIsGenerated = false;
+		FString SketchUpTag;
+		bool bHidden = false;
+		bool bTagHidden = false;
+		bool bAncestorHidden = false;
+		bool bEffectiveVisible = true;
+	};
+
+	void ApplyFixedLevelReimportSettings();
+	void ResetPendingReconcileState();
+	void RunDeferredLevelReconciliation(const UInterchangeBaseNodeContainer* InBaseNodeContainer);
+
+	FString CurrentSceneImportKey;
+	bool bDeferToReconciliation = false;
+	TArray<FReconcileNodeSpec> PendingReconcileNodes;
+	TArray<FSoftObjectPath> PreviousSceneActorPaths;
+	TWeakObjectPtr<UInterchangeSceneImportAsset> PendingSceneImportAsset;
+	TWeakObjectPtr<ULevel> PendingTargetLevel;
+	TWeakObjectPtr<AActor> PendingRootActor;
 };

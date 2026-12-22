@@ -2039,6 +2039,170 @@ void TestFarOriginMeshOrigin(const std::filesystem::path& repo_root, TestContext
     }
 }
 
+void TestPlacementIds(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // 1. Determinism and case-insensitive uniqueness across all reimport-relevant models
+    // (including nested_levels.skp where SketchUp repeats inner InstancedNode::guid across instances).
+    const std::vector<std::string> stems = {
+        "garden_studio",
+        "garden_studio_su2017",
+        "garden_studio_su2025",
+        "nested_levels",
+        "reimport_before_2021",
+        "reimport_after_2021",
+        "reimport_before_classic",
+        "reimport_after_classic",
+    };
+
+    for (const std::string& stem : stems) {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
+        const LoadedImportPlan run1 = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        const LoadedImportPlan run2 = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(run1.ok() && run1.plan() != nullptr, stem + " run1 FromFile ok");
+        ctx.Check(run2.ok() && run2.plan() != nullptr, stem + " run2 FromFile ok");
+        if (!run1.ok() || !run2.ok() || run1.plan() == nullptr || run2.plan() == nullptr) {
+            continue;
+        }
+
+        std::vector<std::string> uids1;
+        std::vector<std::string> uids2;
+        std::set<std::string> seen1;
+        std::set<std::string> seen2;
+        CollectNodeUidsDepthFirst(run1.plan()->root_node, uids1, seen1, stem + " (run1)", ctx);
+        CollectNodeUidsDepthFirst(run2.plan()->root_node, uids2, seen2, stem + " (run2)", ctx);
+        ctx.Check(uids1 == uids2, stem + ": placement UIDs identical across runs");
+
+        // Also enforce case-insensitive uniqueness (Unreal TMap<FString, ...> ignores ASCII case).
+        std::set<std::string> seen_lower;
+        for (const std::string& uid : uids1) {
+            ctx.Check(
+                seen_lower.insert(AsciiLower(uid)).second,
+                stem + ": placement UID '" + uid + "' is case-insensitively unique");
+        }
+    }
+
+    // 2. nested_levels.skp: repeated component instances (Room west / Room east) share inner GUIDs
+    // in SketchUp, so their hierarchical placement UIDs must still be 22 distinct GUID-path IDs.
+    {
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(
+            PathToUtf8String(repo_root / "tests" / "models" / "nested_levels.skp"));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "nested_levels loaded for placement ID check");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            std::vector<std::string> desk_uids;
+            auto walk = [&](auto& self, const PlannedNode& node) -> void {
+                if (node.actor_label == "Desk") {
+                    desk_uids.push_back(node.uid);
+                    ctx.Check(!node.source_guid.empty(), "nested_levels Desk has non-empty source_guid");
+                    ctx.Check(
+                        node.uid.find("/g_") != std::string::npos,
+                        "nested_levels Desk UID uses GUID path tokens: " + node.uid);
+                }
+                for (const PlannedNode& child : node.children) {
+                    self(self, child);
+                }
+            };
+            walk(walk, loaded.plan()->root_node);
+            ctx.Check(desk_uids.size() >= 2, "nested_levels has multiple Desk placements");
+            std::set<std::string> unique_desks(desk_uids.begin(), desk_uids.end());
+            ctx.CheckEq(unique_desks.size(), desk_uids.size(), "nested_levels Desk placements have unique UIDs");
+        }
+    }
+
+    // 3. Before/after reimport pairs: surviving placements keep identical UIDs (including rename),
+    // removed placement disappears, and added placement gets a fresh UID.
+    auto check_before_after_pair = [&](const std::string& format_tag, const std::string& expected_prefix) {
+        const LoadedImportPlan before_loaded = LoadedImportPlan::FromFile(
+            PathToUtf8String(repo_root / "tests" / "models" / ("reimport_before_" + format_tag + ".skp")));
+        const LoadedImportPlan after_loaded = LoadedImportPlan::FromFile(
+            PathToUtf8String(repo_root / "tests" / "models" / ("reimport_after_" + format_tag + ".skp")));
+        ctx.Check(before_loaded.ok() && before_loaded.plan() != nullptr, "reimport_before_" + format_tag + " ok");
+        ctx.Check(after_loaded.ok() && after_loaded.plan() != nullptr, "reimport_after_" + format_tag + " ok");
+        if (!before_loaded.ok() || !after_loaded.ok() ||
+            before_loaded.plan() == nullptr || after_loaded.plan() == nullptr) {
+            return;
+        }
+
+        auto map_by_label = [](const PlannedNode& root) {
+            std::map<std::string, const PlannedNode*> by_label;
+            for (const PlannedNode& child : root.children) {
+                by_label[child.actor_label] = &child;
+            }
+            return by_label;
+        };
+
+        const auto before_map = map_by_label(before_loaded.plan()->root_node);
+        const auto after_map = map_by_label(after_loaded.plan()->root_node);
+
+        auto require_same_uid = [&](const std::string& before_label, const std::string& after_label) {
+            const auto it_b = before_map.find(before_label);
+            const auto it_a = after_map.find(after_label);
+            ctx.Check(it_b != before_map.end(), format_tag + " before has '" + before_label + "'");
+            ctx.Check(it_a != after_map.end(), format_tag + " after has '" + after_label + "'");
+            if (it_b != before_map.end() && it_a != after_map.end()) {
+                ctx.Check(
+                    it_b->second->uid.rfind(expected_prefix, 0) == 0,
+                    format_tag + " '" + before_label + "' UID starts with '" + expected_prefix + "': " + it_b->second->uid);
+                ctx.CheckEq(
+                    it_a->second->uid,
+                    it_b->second->uid,
+                    format_tag + " surviving UID matches for '" + before_label + "' -> '" + after_label + "'");
+            }
+        };
+
+        require_same_uid("Base", "Base");
+        require_same_uid("Moving box", "Moving box");
+        require_same_uid("Shaping block", "Shaping block");
+        require_same_uid("Old name", "New name");
+
+        const auto it_removed = before_map.find("To remove");
+        const auto it_added = after_map.find("Added post");
+        ctx.Check(it_removed != before_map.end(), format_tag + " before has 'To remove'");
+        ctx.Check(it_added != after_map.end(), format_tag + " after has 'Added post'");
+        if (it_removed != before_map.end() && it_added != after_map.end()) {
+            ctx.Check(
+                it_removed->second->uid != it_added->second->uid,
+                format_tag + " removed UID != added UID");
+            for (const auto& kv : after_map) {
+                ctx.Check(
+                    kv.second->uid != it_removed->second->uid,
+                    format_tag + " removed UID does not appear in after");
+            }
+            for (const auto& kv : before_map) {
+                ctx.Check(
+                    kv.second->uid != it_added->second->uid,
+                    format_tag + " added UID did not appear in before");
+            }
+        }
+    };
+
+    check_before_after_pair("2021", "root/g_");
+    check_before_after_pair("classic", "root/p_");
+
+    // 4. Synthetic edge case: duplicate direct-sibling GUIDs (malformed file) still get unique UIDs.
+    {
+        openskp::InstancedScene scene;
+        openskp::InstancedNode c1;
+        c1.name = "A";
+        c1.definition_name = "Box";
+        c1.guid = "aabbccdd11223344aabbccdd11223344";
+        openskp::InstancedNode c2 = c1;
+        c2.name = "B";
+        c2.guid = "AABBCCDD11223344AABBCCDD11223344"; // same GUID differing only in case
+        scene.scene_hierarchy.children.push_back(std::move(c1));
+        scene.scene_hierarchy.children.push_back(std::move(c2));
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromScene(scene, "dup_guid");
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "dup_guid plan ok");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            ctx.CheckEq(loaded.plan()->root_node.children.size(), std::size_t{2}, "dup_guid 2 children");
+            const std::string& u0 = loaded.plan()->root_node.children[0].uid;
+            const std::string& u1 = loaded.plan()->root_node.children[1].uid;
+            ctx.CheckEq(u0, std::string("root/g_AABBCCDD11223344AABBCCDD11223344"), "dup_guid child 0 normalized");
+            ctx.CheckEq(u1, std::string("root/g_AABBCCDD11223344AABBCCDD11223344_1"), "dup_guid child 1 disambiguated");
+            ctx.Check(AsciiLower(u0) != AsciiLower(u1), "dup_guid children case-insensitively distinct");
+        }
+    }
+}
+
 void TestAllTestModels(const std::filesystem::path& repo_root, TestContext& ctx) {
     const std::vector<std::string> stems = {
         "far_origin",
@@ -2048,6 +2212,10 @@ void TestAllTestModels(const std::filesystem::path& repo_root, TestContext& ctx)
         "hidden_tags",
         "mirrored_scaled",
         "nested_levels",
+        "reimport_before_2021",
+        "reimport_after_2021",
+        "reimport_before_classic",
+        "reimport_after_classic",
         "two_sided",
         "unpainted",
     };
@@ -2121,6 +2289,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "far_origin_mesh_origin") {
         ran_any = true;
         TestFarOriginMeshOrigin(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "placement_ids") {
+        ran_any = true;
+        TestPlacementIds(repo_root, ctx);
     }
     if (filter == "all" || filter == "all_test_models") {
         ran_any = true;

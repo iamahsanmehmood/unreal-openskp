@@ -389,6 +389,11 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 			EffectiveVisibleAttributeKey,
 			NodePlan.effective_visible,
 			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			SceneNode,
+			PlacementUidAttributeKey,
+			Utf8ToFString(NodePlan.uid),
+			FString());
 
 		for (const openskp_unreal::PlannedNode& Child : NodePlan.children)
 		{

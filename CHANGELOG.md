@@ -4,6 +4,8 @@ What changes for users, newest first.
 
 ## Unreleased
 
+- **Level reimport in place:** importing an updated `.skp` file again — either via **File → Import Into Level…** into the same folder or by right-clicking `SceneImport_<model>` and choosing **Reimport** — updates the actors already placed in the level instead of creating a second copy. Works for both SketchUp 2021+ and pre-2021 files, survives saving and reopening the level, keeps your Unreal-side actors, added components, and material overrides, and reverts cleanly in one **Undo** (`Ctrl+Z`).
+
 ## 0.2.0 - 2026-12-21
 
 - **Unreal Engine 5.9:** the plugin now works in Unreal Engine 5.9 as well as 5.8, from the same source. Each release has one zip per Unreal version.
