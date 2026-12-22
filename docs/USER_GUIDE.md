@@ -101,6 +101,7 @@ Importing `garden_studio.skp` into `/Game/Imports` organises its assets under on
 
 - **Assets:** Importing the same `.skp` file again into the same Content Browser folder — or right-clicking an imported Static Mesh, Material Instance, or Texture and choosing **Reimport** — updates existing meshes, materials, and textures in place without creating duplicate copies.
 - **Actors in a level:** Running **File → Import Into Level…** again into the same Content Browser folder, or right-clicking **`SceneImport_<FileName>` → Reimport**, updates the actors already placed in the level in place instead of spawning a second copy of the model:
+  - **Updating vs. placing a second copy:** Matching uses the `SceneImport_<FileName>` asset's folder path inside the open level. Importing into the **same Content Browser folder** and **same level** updates the existing actors; importing into a **different Content Browser folder** places a separate copy in the same level (useful when you want two copies on purpose); importing into a **different level** places a new copy in that level and leaves the first level alone.
   - Moved, rotated, scaled, renamed, re-tagged, hidden/shown, added, and deleted components and groups follow the updated `.skp` file (works for both SketchUp 2021+ files and older pre-2021 files, and continues working after saving, closing, and reopening the level).
   - Actors you added in Unreal (even under imported actors or under an imported actor that gets deleted), components you added to imported actors (lights, triggers, scripts), material overrides you set on imported actors, and unrelated Unreal Layers you added all stay intact.
   - Imported actors you moved, rotated, or scaled in Unreal go back to their place in the `.skp` file.
@@ -137,6 +138,11 @@ ctest --test-dir core-tests/build --output-on-failure
 - **Editor import only:** `0.2` imports `.skp` files in the Unreal Editor. Exporting from Unreal to `.skp` and loading `.skp` files at game runtime are not part of `0.2`.
 - **Platforms and engine version:** Targets **Unreal Engine 5.8 and 5.9** on **Windows 11** and **Linux** (with the Unreal Editor part on Linux awaiting user confirmation as noted above). macOS and Unreal 5.7 and older are not supported.
 - **Removed items and same-named files:** If you delete a component, material, or texture in SketchUp and reimport, Unreal keeps the previously created asset in the folder rather than deleting it. Importing two different `.skp` files that have the same file name into the same Content Browser folder shares `<FileName>/` and updates any assets whose names match (matching Unreal's FBX import behaviour).
+- **Level reimport limits:**
+  - In older SketchUp files (saved before SketchUp 2021), deleting one of several copies of the same component can shift the copies after it.
+  - Renaming a component definition in an older SketchUp file makes its parts count as removed plus new.
+  - Moving a part into another group or component counts as removed plus new.
+  - **Undo** (`Ctrl+Z`) reverts the level actor changes, not the updated `.uasset` assets in the Content Browser.
 - **SketchUp features not imported in `0.2`:**
   - Saved SketchUp scenes/pages as Unreal cameras (planned for a later version, including orthographic cameras)
   - Standalone loose edges, construction lines, and curves that do not bound a face

@@ -261,6 +261,12 @@ Tags with no actors on them do not appear in the Layers panel in 0.1.
 
 Both **File → Import Into Level…** (choosing the same Content Browser folder into the same open level) and right-clicking **`SceneImport_<model>` → Reimport** update existing level actors in place.
 
+**When it updates vs. when it makes a new copy.** Matching is keyed on the `SceneImport_<model>` package path (`OpenSKP.SceneImportKey`) within the target level:
+
+- Importing into the **same Content Browser folder** and **same level** updates the existing actors in place.
+- Importing into a **different Content Browser folder** creates a separate copy in the same level (use this if you want to place the same model twice on purpose).
+- Importing into a **different level** places a new copy in that level and leaves the first level untouched.
+
 **Stable placement IDs.** Each placed node carries a deterministic hierarchical placement ID rooted at `root`, stored on the actor's root component (`UInterchangeAssetUserData`) as `OpenSKP.PlacementUid` alongside `OpenSKP.SceneImportKey`:
 
 - **SketchUp 2021 and newer (VFF):** Each placement carries an instance GUID from the `.skp` file (`g_<UPPER_HEX_GUID>`), combined along the parent chain (`root/g_.../g_...`) so repeated instances of nested components always receive distinct, stable IDs even if an instance is renamed or reordered. If two direct siblings under the same parent ever share a GUID, a `_<ordinal>` suffix disambiguates them.
@@ -285,7 +291,7 @@ Because both `OpenSKP.SceneImportKey` and `OpenSKP.PlacementUid` are serialized 
 | --- | --- |
 | You added actors to the level (also under imported actors, including under one that gets deleted) | They stay. User actors attached to a deleted imported actor are detached in world space onto the nearest surviving ancestor (or the level root) before the imported actor is removed. |
 | You added components to an imported actor (lights, triggers, scripts) | They stay. |
-| You changed materials on an imported actor (component material overrides) | They stay. |
+| You changed materials on an imported actor (component material overrides) | They stay. OpenSKP only sets materials on the Static Mesh assets, never on actor `OverrideMaterials`, so any material override on an actor always comes from the user and is left untouched on reimport. |
 | You moved, turned or scaled an imported actor in Unreal | It goes back to its place in the file. |
 
 **Undo:** All level actor changes performed by a reimport happen in **one** Unreal Editor Undo step (`Ctrl+Z`). Asset (`.uasset`) updates remain outside Unreal's level undo buffer, matching Unreal's standard asset reimport behaviour.
