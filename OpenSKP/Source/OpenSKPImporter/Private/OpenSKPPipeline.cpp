@@ -1311,6 +1311,31 @@ void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
 		}
 
 		const UInterchangeBaseNode* FactoryNode = InBaseNodeContainer->GetNode(NodeKey);
+		if (const UInterchangeActorFactoryNode* ActorFactoryNode = Cast<UInterchangeActorFactoryNode>(FactoryNode))
+		{
+			FTransform DesiredLocalTransform;
+			if (ActorFactoryNode->GetCustomLocalTransform(DesiredLocalTransform))
+			{
+				if (USceneComponent* RootComp = SpawnedActor->GetRootComponent())
+				{
+					// UInterchangeActorFactory applies local transforms via SetRelativeTransform,
+					// which routes through MoveComponent -> GetRelativeRotationFromWorld and
+					// corrupts RelativeRotation under non-uniformly negatively scaled parents.
+					// Restore the exact relative transform directly when drift occurred.
+					if (!RootComp->GetRelativeTransform().Equals(DesiredLocalTransform, 1e-4))
+					{
+						const EComponentMobility::Type CachedMobility = RootComp->Mobility;
+						RootComp->SetMobility(EComponentMobility::Movable);
+						RootComp->SetRelativeTransform_Direct(DesiredLocalTransform);
+						RootComp->UpdateComponentToWorld(
+							EUpdateTransformFlags::None,
+							ETeleportType::TeleportPhysics);
+						RootComp->MarkRenderTransformDirty();
+						RootComp->SetMobility(CachedMobility);
+					}
+				}
+			}
+		}
 		UInterchangeAssetUserData* ExistingUserData = nullptr;
 		if (USceneComponent* RootComp = SpawnedActor->GetRootComponent())
 		{
@@ -1693,9 +1718,14 @@ void UOpenSKPLevelPipeline::RunDeferredLevelReconciliation(
 					TargetActor->DetachFromActor(FDetachmentTransformRules::KeepRelativeTransform);
 				}
 
-				RootComp->SetRelativeTransform(Spec.LocalTransform);
+				// Apply the SketchUp local transform directly so non-uniformly negatively scaled
+				// parents do not corrupt RelativeRotation via MoveComponent's world round-trip.
+				RootComp->SetRelativeTransform_Direct(Spec.LocalTransform);
+				RootComp->UpdateComponentToWorld(
+					EUpdateTransformFlags::None,
+					ETeleportType::TeleportPhysics);
+				RootComp->MarkRenderTransformDirty();
 				RootComp->SetMobility(TargetMobility);
-				RootComp->UpdateComponentToWorld();
 			}
 
 			const bool bIsRoot = Spec.ParentPlacementUid.IsEmpty();

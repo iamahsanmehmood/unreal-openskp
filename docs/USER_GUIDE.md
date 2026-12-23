@@ -66,6 +66,7 @@ Importing `garden_studio.skp` into `/Game/Imports` organises its assets under on
 ### Components, groups, and meshes
 
 - **Shared Static Meshes:** Each distinct component definition or group becomes one Static Mesh asset and is reused for every placement of that component (for example, 40 deck boards share 1 `Deck_board` Static Mesh).
+- **Skewed placements:** When a component or group is rotated inside a parent that was stretched unevenly in SketchUp, Unreal's actor transform cannot represent the resulting shear on its own. OpenSKP detects these skewed placements automatically, bakes the exact shape and normals into a `<Name>_skewed` Static Mesh variant (shared across copies with the same skew), and leaves all normal scaled or mirrored parts untouched.
 - **Painted instances:** If two placements of the same component inherit different materials in SketchUp, OpenSKP creates separate mesh variants so each placement shows its own material.
 - **Loose geometry:** Faces drawn directly in the root of the model (outside any component or group) become one Static Mesh named after the `.skp` file.
 - **Normals, edges, and UVs:** Vertex normals, hard and soft edges, and texture coordinates come directly from the `.skp` file without recomputation. Material slots on each mesh are ordered A to Z by material asset name.

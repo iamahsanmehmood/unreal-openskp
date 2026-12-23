@@ -4,6 +4,7 @@ What changes for users, newest first.
 
 ## Unreleased
 
+- **Skewed parts land in the exact SketchUp shape:** components or groups rotated inside an unevenly stretched parent (even nested multiple levels deep or mirrored) now match SketchUp's exact skewed shape and normals in Unreal via shared `<Name>_skewed` Static Mesh variants, leaving normal scaled and mirrored parts untouched.
 - **Level reimport in place:** importing an updated `.skp` file again — either via **File → Import Into Level…** into the same folder or by right-clicking `SceneImport_<model>` and choosing **Reimport** — updates the actors already placed in the level instead of creating a second copy. Works for both SketchUp 2021+ and pre-2021 files, survives saving and reopening the level, keeps your Unreal-side actors, added components, and material overrides, and reverts cleanly in one **Undo** (`Ctrl+Z`).
 
 ## 0.2.0 - 2026-12-21

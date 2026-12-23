@@ -224,7 +224,430 @@ Vec3d TransformPointRowMatrix(const Vec3f& pt, const std::array<double, 16>& m) 
     };
 }
 
-ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string model_name) {
+constexpr std::array<double, 16> kIdentityRowMatrix4x4{
+    1.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.0, 0.0,
+    0.0, 0.0, 1.0, 0.0,
+    0.0, 0.0, 0.0, 1.0,
+};
+
+struct Mat3d {
+    // Row-major 3x3: m[r * 3 + c]
+    std::array<double, 9> m{
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, 0.0, 1.0,
+    };
+};
+
+Mat3d ExtractLinear3x3(const std::array<double, 16>& m4) noexcept {
+    Mat3d out;
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            out.m[r * 3 + c] = m4[r * 4 + c];
+        }
+    }
+    return out;
+}
+
+double Determinant3x3(const Mat3d& a) noexcept {
+    const auto& m = a.m;
+    return m[0] * (m[4] * m[8] - m[5] * m[7])
+         - m[1] * (m[3] * m[8] - m[5] * m[6])
+         + m[2] * (m[3] * m[7] - m[4] * m[6]);
+}
+
+bool Invert3x3(const Mat3d& a, Mat3d& out_inv) noexcept {
+    const auto& m = a.m;
+    const double c00 = (m[4] * m[8] - m[5] * m[7]);
+    const double c01 = -(m[3] * m[8] - m[5] * m[6]);
+    const double c02 = (m[3] * m[7] - m[4] * m[6]);
+    const double det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+    if (!std::isfinite(det) || std::fabs(det) <= 1e-12) {
+        return false;
+    }
+    const double inv_det = 1.0 / det;
+    out_inv.m[0] = c00 * inv_det;
+    out_inv.m[3] = c01 * inv_det;
+    out_inv.m[6] = c02 * inv_det;
+
+    out_inv.m[1] = -(m[1] * m[8] - m[2] * m[7]) * inv_det;
+    out_inv.m[4] = (m[0] * m[8] - m[2] * m[6]) * inv_det;
+    out_inv.m[7] = -(m[0] * m[7] - m[1] * m[6]) * inv_det;
+
+    out_inv.m[2] = (m[1] * m[5] - m[2] * m[4]) * inv_det;
+    out_inv.m[5] = -(m[0] * m[5] - m[2] * m[3]) * inv_det;
+    out_inv.m[8] = (m[0] * m[4] - m[1] * m[3]) * inv_det;
+    return true;
+}
+
+Mat3d Multiply3x3(const Mat3d& a, const Mat3d& b) noexcept {
+    Mat3d out{};
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            out.m[r * 3 + c] =
+                a.m[r * 3 + 0] * b.m[0 * 3 + c] +
+                a.m[r * 3 + 1] * b.m[1 * 3 + c] +
+                a.m[r * 3 + 2] * b.m[2 * 3 + c];
+        }
+    }
+    return out;
+}
+
+Mat3d Transpose3x3(const Mat3d& a) noexcept {
+    Mat3d out{};
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            out.m[r * 3 + c] = a.m[c * 3 + r];
+        }
+    }
+    return out;
+}
+
+Vec3d TransformVecRow3x3(const Vec3d& v, const Mat3d& a) noexcept {
+    return Vec3d{
+        v.x * a.m[0] + v.y * a.m[3] + v.z * a.m[6],
+        v.x * a.m[1] + v.y * a.m[4] + v.z * a.m[7],
+        v.x * a.m[2] + v.y * a.m[5] + v.z * a.m[8],
+    };
+}
+
+std::array<double, 4> NormalizeQuat(const std::array<double, 4>& q) noexcept {
+    const double len = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (!std::isfinite(len) || len <= 1e-12) {
+        return {0.0, 0.0, 0.0, 1.0};
+    }
+    return {q[0] / len, q[1] / len, q[2] / len, q[3] / len};
+}
+
+std::array<double, 4> MultiplyQuats(
+    const std::array<double, 4>& a,
+    const std::array<double, 4>& b) noexcept {
+    // Hamilton product a * b with (x, y, z, w).
+    return NormalizeQuat({
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    });
+}
+
+Mat3d QuatToRowRotationMatrix(const std::array<double, 4>& q_in) noexcept {
+    const auto q = NormalizeQuat(q_in);
+    const double x = q[0], y = q[1], z = q[2], w = q[3];
+    const double x2 = x + x, y2 = y + y, z2 = z + z;
+    const double xx = x * x2, xy = x * y2, xz = x * z2;
+    const double yy = y * y2, yz = y * z2, zz = z * z2;
+    const double wx = w * x2, wy = w * y2, wz = w * z2;
+    Mat3d out{};
+    out.m[0] = 1.0 - (yy + zz);
+    out.m[1] = xy + wz;
+    out.m[2] = xz - wy;
+    out.m[3] = xy - wz;
+    out.m[4] = 1.0 - (xx + zz);
+    out.m[5] = yz + wx;
+    out.m[6] = xz + wy;
+    out.m[7] = yz - wx;
+    out.m[8] = 1.0 - (xx + yy);
+    return out;
+}
+
+std::array<double, 4> RowRotationMatrixToQuat(const Mat3d& rot) noexcept {
+    const auto& m = rot.m;
+    const double trace = m[0] + m[4] + m[8];
+    double x = 0.0, y = 0.0, z = 0.0, w = 1.0;
+    if (trace > 0.0) {
+        const double inv_s = 1.0 / std::sqrt(trace + 1.0);
+        const double s = 0.5 * inv_s;
+        w = 0.5 / inv_s;
+        x = (m[5] - m[7]) * s;
+        y = (m[6] - m[2]) * s;
+        z = (m[1] - m[3]) * s;
+    } else if (m[0] >= m[4] && m[0] >= m[8]) {
+        const double s = 2.0 * std::sqrt(std::max(0.0, 1.0 + m[0] - m[4] - m[8]));
+        if (s > 1e-12) {
+            w = (m[5] - m[7]) / s;
+            x = 0.25 * s;
+            y = (m[1] + m[3]) / s;
+            z = (m[2] + m[6]) / s;
+        }
+    } else if (m[4] >= m[8]) {
+        const double s = 2.0 * std::sqrt(std::max(0.0, 1.0 + m[4] - m[0] - m[8]));
+        if (s > 1e-12) {
+            w = (m[6] - m[2]) / s;
+            x = (m[1] + m[3]) / s;
+            y = 0.25 * s;
+            z = (m[5] + m[7]) / s;
+        }
+    } else {
+        const double s = 2.0 * std::sqrt(std::max(0.0, 1.0 + m[8] - m[0] - m[4]));
+        if (s > 1e-12) {
+            w = (m[1] - m[3]) / s;
+            x = (m[2] + m[6]) / s;
+            y = (m[5] + m[7]) / s;
+            z = 0.25 * s;
+        }
+    }
+    return NormalizeQuat({x, y, z, w});
+}
+
+struct SkewBakeCacheKey {
+    std::size_t source_mesh_index = 0;
+    std::array<std::int64_t, 9> quantized_bake{};
+
+    bool operator<(const SkewBakeCacheKey& other) const noexcept {
+        if (source_mesh_index != other.source_mesh_index) {
+            return source_mesh_index < other.source_mesh_index;
+        }
+        return quantized_bake < other.quantized_bake;
+    }
+};
+
+std::array<std::int64_t, 9> QuantizeBakeMatrix(const Mat3d& bake) noexcept {
+    std::array<std::int64_t, 9> q{};
+    for (std::size_t i = 0; i < 9; ++i) {
+        const double scaled = std::isfinite(bake.m[i]) ? bake.m[i] * 10000.0 : 0.0;
+        const std::int64_t rounded = static_cast<std::int64_t>(std::llround(scaled));
+        q[i] = (rounded == 0) ? 0 : rounded;
+    }
+    return q;
+}
+
+double MaxMeshVertexWorldErrorCm(
+    const PlannedMesh& mesh,
+    const std::array<double, 16>& exact_world,
+    const std::array<double, 16>& ue_world) noexcept {
+    double max_err_sq = 0.0;
+    for (const PlannedSection& sec : mesh.sections) {
+        for (const Vec3f& pos : sec.positions_cm) {
+            const Vec3d p_exact = TransformPointRowMatrix(pos, exact_world);
+            const Vec3d p_ue = TransformPointRowMatrix(pos, ue_world);
+            const double dx = p_exact.x - p_ue.x;
+            const double dy = p_exact.y - p_ue.y;
+            const double dz = p_exact.z - p_ue.z;
+            const double err_sq = dx * dx + dy * dy + dz * dz;
+            if (err_sq > max_err_sq) {
+                max_err_sq = err_sq;
+            }
+        }
+    }
+    return std::sqrt(max_err_sq);
+}
+
+// SPEC sections 4 & 5 (#12): detect placements where Unreal's shear-free FTransform
+// hierarchy would place any mesh vertex more than 0.01 cm from SketchUp's exact world
+// position. For those placements only, keep the actor's decomposed local rotation and
+// scale (adjusting only its local pivot translation when an ancestor's shear moved the
+// pivot) and bake only the residual linear transform
+//   B = L_exact * inv(L_child_ue)   (always det(B) > 0)
+// into a shared Static Mesh variant (updating normals by transpose(inv(B)) and keeping
+// triangle winding intact). Models with no skewed placements are left unchanged.
+void ResolveSkewedPlacements(ImportPlan& plan) {
+    constexpr double kSkewToleranceCm = 0.01;
+
+    const std::size_t base_mesh_count = plan.meshes.size();
+    std::vector<PlannedMesh> baked_meshes;
+    std::map<SkewBakeCacheKey, std::size_t> baked_index_by_key;
+
+    std::set<std::string, UnsignedLexCompare> used_mesh_names_lower;
+    for (const PlannedMesh& m : plan.meshes) {
+        used_mesh_names_lower.insert(AsciiLowerKey(m.asset_name));
+    }
+    std::unordered_map<std::size_t, std::size_t> next_variant_ordinal_by_source;
+
+    auto allocate_baked_asset_name = [&](std::size_t source_mesh_idx) -> std::string {
+        const std::string& base_name = plan.meshes[source_mesh_idx].asset_name;
+        std::size_t& ord = next_variant_ordinal_by_source[source_mesh_idx];
+        while (true) {
+            ++ord;
+            const std::string candidate = (ord == 1)
+                ? (base_name + "_skewed")
+                : (base_name + "_skewed_" + std::to_string(ord));
+            const std::string key_lower = AsciiLowerKey(candidate);
+            if (used_mesh_names_lower.insert(key_lower).second) {
+                return candidate;
+            }
+        }
+    };
+
+    auto get_or_create_baked_mesh = [&](std::size_t source_mesh_idx, const Mat3d& bake) -> std::size_t {
+        SkewBakeCacheKey key;
+        key.source_mesh_index = source_mesh_idx;
+        key.quantized_bake = QuantizeBakeMatrix(bake);
+        const auto it = baked_index_by_key.find(key);
+        if (it != baked_index_by_key.end()) {
+            return it->second;
+        }
+
+        const PlannedMesh& src = plan.meshes[source_mesh_idx];
+        PlannedMesh baked;
+        const std::size_t new_index = base_mesh_count + baked_meshes.size();
+        baked.resource_id = src.resource_id + "_skewed_" + std::to_string(baked_meshes.size() + 1);
+        baked.definition_name = src.definition_name;
+        baked.is_root_loose_geometry = src.is_root_loose_geometry;
+        baked.is_skewed_variant = true;
+        baked.asset_name = allocate_baked_asset_name(source_mesh_idx);
+        baked.triangle_count = src.triangle_count;
+        baked.back_triangle_count = src.back_triangle_count;
+        baked.vertex_count = src.vertex_count;
+        baked.placed_count = 0;
+
+        Mat3d inv_bake{};
+        const bool has_inv = Invert3x3(bake, inv_bake);
+        const Mat3d normal_mat = has_inv ? Transpose3x3(inv_bake) : bake;
+
+        baked.sections.reserve(src.sections.size());
+        for (const PlannedSection& src_sec : src.sections) {
+            PlannedSection dst_sec = src_sec;
+            for (Vec3f& p : dst_sec.positions_cm) {
+                const Vec3d q = TransformVecRow3x3(
+                    Vec3d{static_cast<double>(p.x), static_cast<double>(p.y), static_cast<double>(p.z)},
+                    bake);
+                p = Vec3f{static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z)};
+            }
+            for (Vec3f& n : dst_sec.normals) {
+                const Vec3d nt = TransformVecRow3x3(
+                    Vec3d{static_cast<double>(n.x), static_cast<double>(n.y), static_cast<double>(n.z)},
+                    normal_mat);
+                const double len = std::sqrt(nt.x * nt.x + nt.y * nt.y + nt.z * nt.z);
+                if (std::isfinite(len) && len > 1e-12) {
+                    n = Vec3f{
+                        static_cast<float>(nt.x / len),
+                        static_cast<float>(nt.y / len),
+                        static_cast<float>(nt.z / len),
+                    };
+                } else {
+                    n = Vec3f{0.0f, 0.0f, 1.0f};
+                }
+            }
+            baked.sections.push_back(std::move(dst_sec));
+        }
+
+        baked_meshes.push_back(std::move(baked));
+        baked_index_by_key.emplace(key, new_index);
+        return new_index;
+    };
+
+    auto walk = [&](auto& self,
+                    PlannedNode& node,
+                    const std::array<double, 16>& parent_exact_world,
+                    const UnrealTRS& parent_ue_world) -> void {
+        const std::array<double, 16> node_exact_world =
+            MultiplyRowMatrices(node.local_matrix_ue, parent_exact_world);
+        const UnrealTRS node_local_trs = DecomposeMatrixToUnrealTRS(node.local_matrix_ue);
+        UnrealTRS node_ue_world = ComposeUnrealTRS(node_local_trs, parent_ue_world);
+
+        if (node.mesh_index.has_value() && *node.mesh_index < base_mesh_count) {
+            const std::size_t src_idx = *node.mesh_index;
+            const std::array<double, 16> ue_world_mat = UnrealTRSToRowMatrix(node_ue_world);
+            const double max_err = MaxMeshVertexWorldErrorCm(plan.meshes[src_idx], node_exact_world, ue_world_mat);
+
+            if (max_err > kSkewToleranceCm) {
+                const std::array<double, 16> parent_ue_mat = UnrealTRSToRowMatrix(parent_ue_world);
+                const Mat3d l_parent_ue = ExtractLinear3x3(parent_ue_mat);
+                Mat3d inv_l_parent_ue{};
+                if (Invert3x3(l_parent_ue, inv_l_parent_ue)) {
+                    const Mat3d l_exact = ExtractLinear3x3(node_exact_world);
+
+                    // Keep the actor's real decomposed rotation and scale (SPEC section 4, #12),
+                    // adjusting only the local pivot translation when an ancestor's shear caused
+                    // Unreal's world pivot to drift from SketchUp's exact world pivot.
+                    UnrealTRS kept_local = node_local_trs;
+                    const double dx_pivot = node_ue_world.translation.x - node_exact_world[12];
+                    const double dy_pivot = node_ue_world.translation.y - node_exact_world[13];
+                    const double dz_pivot = node_ue_world.translation.z - node_exact_world[14];
+                    if (dx_pivot * dx_pivot + dy_pivot * dy_pivot + dz_pivot * dz_pivot > 1e-12) {
+                        const Vec3d delta_t{
+                            node_exact_world[12] - parent_ue_mat[12],
+                            node_exact_world[13] - parent_ue_mat[13],
+                            node_exact_world[14] - parent_ue_mat[14],
+                        };
+                        kept_local.translation = TransformVecRow3x3(delta_t, inv_l_parent_ue);
+                    }
+
+                    const UnrealTRS kept_world = ComposeUnrealTRS(kept_local, parent_ue_world);
+                    const Mat3d l_child_ue = ExtractLinear3x3(UnrealTRSToRowMatrix(kept_world));
+                    Mat3d inv_l_child_ue{};
+                    if (Invert3x3(l_child_ue, inv_l_child_ue)) {
+                        const Mat3d bake = Multiply3x3(l_exact, inv_l_child_ue);
+                        const std::size_t baked_idx = get_or_create_baked_mesh(src_idx, bake);
+
+                        if (plan.meshes[src_idx].placed_count > 0) {
+                            plan.meshes[src_idx].placed_count -= 1;
+                        }
+                        baked_meshes[baked_idx - base_mesh_count].placed_count += 1;
+                        node.mesh_index = baked_idx;
+                        node.local_matrix_ue = UnrealTRSToRowMatrix(kept_local);
+                        node_ue_world = kept_world;
+                    }
+                }
+            }
+        }
+
+        for (PlannedNode& child : node.children) {
+            self(self, child, node_exact_world, node_ue_world);
+        }
+    };
+
+    UnrealTRS identity_trs;
+    walk(walk, plan.root_node, kIdentityRowMatrix4x4, identity_trs);
+
+    if (baked_meshes.empty()) {
+        return;
+    }
+
+    plan.meshes.reserve(base_mesh_count + baked_meshes.size());
+    for (PlannedMesh& bm : baked_meshes) {
+        plan.meshes.push_back(std::move(bm));
+    }
+
+    // If every placement of an original mesh was skewed (placed_count == 0), drop the
+    // unplaced base mesh so Content Browser imports never emit orphan unused assets.
+    bool has_unplaced = false;
+    for (const PlannedMesh& m : plan.meshes) {
+        if (m.placed_count == 0) {
+            has_unplaced = true;
+            break;
+        }
+    }
+    if (has_unplaced) {
+        std::vector<std::size_t> remap(plan.meshes.size(), std::size_t(-1));
+        std::vector<PlannedMesh> compacted;
+        compacted.reserve(plan.meshes.size());
+        for (std::size_t i = 0; i < plan.meshes.size(); ++i) {
+            if (plan.meshes[i].placed_count > 0) {
+                remap[i] = compacted.size();
+                compacted.push_back(std::move(plan.meshes[i]));
+            }
+        }
+        plan.meshes = std::move(compacted);
+        auto remap_nodes = [&](auto& self, PlannedNode& node) -> void {
+            if (node.mesh_index.has_value() && *node.mesh_index < remap.size()) {
+                node.mesh_index = remap[*node.mesh_index];
+            }
+            for (PlannedNode& child : node.children) {
+                self(self, child);
+            }
+        };
+        remap_nodes(remap_nodes, plan.root_node);
+    }
+
+    plan.total_sections = 0;
+    plan.total_triangles = 0;
+    plan.total_back_triangles = 0;
+    plan.total_vertices = 0;
+    for (const PlannedMesh& m : plan.meshes) {
+        plan.total_sections += m.sections.size();
+        plan.total_triangles += m.triangle_count;
+        plan.total_back_triangles += m.back_triangle_count;
+        plan.total_vertices += m.vertex_count;
+    }
+}
+
+ImportPlan BuildPlanFromSceneInternal(
+    const openskp::InstancedScene& scene,
+    std::string model_name,
+    bool resolve_skewed) {
     ImportPlan plan;
     plan.model_name = model_name.empty() ? std::string("Model") : std::move(model_name);
     plan.scene_count = scene.pages.size();
@@ -589,6 +1012,11 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
 
     plan.root_node = convert_node(convert_node, scene.scene_hierarchy, 0, "root", true);
 
+    // 4b. Bake skewed placements into shared Static Mesh variants (SPEC sections 4 & 5, #12).
+    if (resolve_skewed) {
+        ResolveSkewedPlacements(plan);
+    }
+
     // 5. Tags sorted A to Z.
     std::map<std::string, bool, UnsignedLexCompare> all_tags;
     for (const auto& kv : scene.layer_hidden) {
@@ -610,6 +1038,10 @@ ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string 
     }
 
     return plan;
+}
+
+ImportPlan BuildPlanFromScene(const openskp::InstancedScene& scene, std::string model_name) {
+    return BuildPlanFromSceneInternal(scene, std::move(model_name), /*resolve_skewed=*/true);
 }
 
 } // namespace
@@ -872,6 +1304,209 @@ bool ComputePlacedWorldBoundsCm(
     out_min_cm = lo;
     out_max_cm = hi;
     return true;
+}
+
+UnrealTRS DecomposeMatrixToUnrealTRS(const std::array<double, 16>& row_matrix) noexcept {
+    UnrealTRS out;
+    out.translation = Vec3d{row_matrix[12], row_matrix[13], row_matrix[14]};
+
+    Mat3d u{};
+    double scales[3] = {1.0, 1.0, 1.0};
+    for (std::size_t r = 0; r < 3; ++r) {
+        const double rx = row_matrix[r * 4 + 0];
+        const double ry = row_matrix[r * 4 + 1];
+        const double rz = row_matrix[r * 4 + 2];
+        const double len = std::sqrt(rx * rx + ry * ry + rz * rz);
+        scales[r] = len;
+        if (std::isfinite(len) && len > 1e-8) {
+            u.m[r * 3 + 0] = rx / len;
+            u.m[r * 3 + 1] = ry / len;
+            u.m[r * 3 + 2] = rz / len;
+        } else {
+            u.m[r * 3 + 0] = (r == 0) ? 1.0 : 0.0;
+            u.m[r * 3 + 1] = (r == 1) ? 1.0 : 0.0;
+            u.m[r * 3 + 2] = (r == 2) ? 1.0 : 0.0;
+        }
+    }
+
+    if (Determinant3x3(u) < 0.0) {
+        scales[0] = -scales[0];
+        u.m[0] = -u.m[0];
+        u.m[1] = -u.m[1];
+        u.m[2] = -u.m[2];
+    }
+
+    out.scale = Vec3d{scales[0], scales[1], scales[2]};
+    out.rotation_xyzw = RowRotationMatrixToQuat(u);
+    return out;
+}
+
+std::array<double, 16> UnrealTRSToRowMatrix(const UnrealTRS& trs) noexcept {
+    const Mat3d rot = QuatToRowRotationMatrix(trs.rotation_xyzw);
+    std::array<double, 16> out = kIdentityRowMatrix4x4;
+    const double s[3] = {trs.scale.x, trs.scale.y, trs.scale.z};
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            out[r * 4 + c] = s[r] * rot.m[r * 3 + c];
+        }
+    }
+    out[12] = trs.translation.x;
+    out[13] = trs.translation.y;
+    out[14] = trs.translation.z;
+    return out;
+}
+
+UnrealTRS ComposeUnrealTRS(const UnrealTRS& child, const UnrealTRS& parent) noexcept {
+    const bool has_negative_scale =
+        child.scale.x < 0.0 || child.scale.y < 0.0 || child.scale.z < 0.0 ||
+        parent.scale.x < 0.0 || parent.scale.y < 0.0 || parent.scale.z < 0.0;
+    if (has_negative_scale) {
+        // Match Unreal's FTransform negative-scale composition: multiply matrices with scale,
+        // keep DesiredScale = child.scale * parent.scale, normalize each basis row, reapply
+        // the signs of DesiredScale to the normalized rows, and extract the rotation quaternion.
+        const std::array<double, 16> prod = MultiplyRowMatrices(
+            UnrealTRSToRowMatrix(child),
+            UnrealTRSToRowMatrix(parent));
+        const Vec3d desired_scale{
+            child.scale.x * parent.scale.x,
+            child.scale.y * parent.scale.y,
+            child.scale.z * parent.scale.z,
+        };
+        const double desired_arr[3] = {desired_scale.x, desired_scale.y, desired_scale.z};
+
+        Mat3d axes{};
+        bool zero_axis = false;
+        for (std::size_t r = 0; r < 3; ++r) {
+            const double rx = prod[r * 4 + 0];
+            const double ry = prod[r * 4 + 1];
+            const double rz = prod[r * 4 + 2];
+            const double len = std::sqrt(rx * rx + ry * ry + rz * rz);
+            const double sign = (desired_arr[r] < 0.0) ? -1.0 : 1.0;
+            if (std::isfinite(len) && len > 1e-8) {
+                axes.m[r * 3 + 0] = sign * (rx / len);
+                axes.m[r * 3 + 1] = sign * (ry / len);
+                axes.m[r * 3 + 2] = sign * (rz / len);
+            } else {
+                zero_axis = true;
+                axes.m[r * 3 + 0] = 0.0;
+                axes.m[r * 3 + 1] = 0.0;
+                axes.m[r * 3 + 2] = 0.0;
+            }
+        }
+
+        UnrealTRS out;
+        out.translation = Vec3d{prod[12], prod[13], prod[14]};
+        out.scale = desired_scale;
+        out.rotation_xyzw = zero_axis
+            ? std::array<double, 4>{0.0, 0.0, 0.0, 1.0}
+            : RowRotationMatrixToQuat(axes);
+        return out;
+    }
+
+    UnrealTRS out;
+    out.rotation_xyzw = MultiplyQuats(parent.rotation_xyzw, child.rotation_xyzw);
+    out.scale = Vec3d{
+        child.scale.x * parent.scale.x,
+        child.scale.y * parent.scale.y,
+        child.scale.z * parent.scale.z,
+    };
+    const Vec3d scaled_t{
+        child.translation.x * parent.scale.x,
+        child.translation.y * parent.scale.y,
+        child.translation.z * parent.scale.z,
+    };
+    const Mat3d parent_rot = QuatToRowRotationMatrix(parent.rotation_xyzw);
+    const Vec3d rotated_t = TransformVecRow3x3(scaled_t, parent_rot);
+    out.translation = Vec3d{
+        rotated_t.x + parent.translation.x,
+        rotated_t.y + parent.translation.y,
+        rotated_t.z + parent.translation.z,
+    };
+    return out;
+}
+
+bool MeasureMaxUnrealTRSVertexErrorCm(
+    std::string_view utf8_path,
+    double& out_max_error_cm,
+    std::size_t& out_vertices_checked) noexcept {
+    out_max_error_cm = 0.0;
+    out_vertices_checked = 0;
+    try {
+        const std::filesystem::path fs_path = PathFromUtf8(utf8_path);
+        const std::string model_stem = PathToUtf8(fs_path.stem());
+        const openskp::InstancedScene scene =
+            openskp::SkpFile::open(fs_path).build_instanced_scene();
+
+        const ImportPlan exact_plan =
+            BuildPlanFromSceneInternal(scene, model_stem, /*resolve_skewed=*/false);
+        const ImportPlan ue_plan =
+            BuildPlanFromSceneInternal(scene, model_stem, /*resolve_skewed=*/true);
+
+        double max_err_sq = 0.0;
+        std::size_t checked = 0;
+
+        auto walk = [&](auto& self,
+                        const PlannedNode& exact_node,
+                        const std::array<double, 16>& parent_exact_world,
+                        const PlannedNode& ue_node,
+                        const UnrealTRS& parent_ue_world) -> bool {
+            const std::array<double, 16> exact_world =
+                MultiplyRowMatrices(exact_node.local_matrix_ue, parent_exact_world);
+            const UnrealTRS ue_local = DecomposeMatrixToUnrealTRS(ue_node.local_matrix_ue);
+            const UnrealTRS ue_world = ComposeUnrealTRS(ue_local, parent_ue_world);
+
+            if (exact_node.mesh_index.has_value() != ue_node.mesh_index.has_value()) {
+                return false;
+            }
+            if (exact_node.mesh_index.has_value()) {
+                const PlannedMesh& exact_mesh = exact_plan.meshes[*exact_node.mesh_index];
+                const PlannedMesh& ue_mesh = ue_plan.meshes[*ue_node.mesh_index];
+                if (exact_mesh.sections.size() != ue_mesh.sections.size()) {
+                    return false;
+                }
+                const std::array<double, 16> ue_world_mat = UnrealTRSToRowMatrix(ue_world);
+                for (std::size_t s = 0; s < exact_mesh.sections.size(); ++s) {
+                    const auto& exact_pos = exact_mesh.sections[s].positions_cm;
+                    const auto& ue_pos = ue_mesh.sections[s].positions_cm;
+                    if (exact_pos.size() != ue_pos.size()) {
+                        return false;
+                    }
+                    for (std::size_t v = 0; v < exact_pos.size(); ++v) {
+                        const Vec3d pe = TransformPointRowMatrix(exact_pos[v], exact_world);
+                        const Vec3d pu = TransformPointRowMatrix(ue_pos[v], ue_world_mat);
+                        const double dx = pe.x - pu.x;
+                        const double dy = pe.y - pu.y;
+                        const double dz = pe.z - pu.z;
+                        const double err_sq = dx * dx + dy * dy + dz * dz;
+                        if (err_sq > max_err_sq) {
+                            max_err_sq = err_sq;
+                        }
+                        ++checked;
+                    }
+                }
+            }
+
+            if (exact_node.children.size() != ue_node.children.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < exact_node.children.size(); ++i) {
+                if (!self(self, exact_node.children[i], exact_world, ue_node.children[i], ue_world)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        UnrealTRS identity_trs;
+        if (!walk(walk, exact_plan.root_node, kIdentityRowMatrix4x4, ue_plan.root_node, identity_trs)) {
+            return false;
+        }
+        out_max_error_cm = std::sqrt(max_err_sq);
+        out_vertices_checked = checked;
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 struct LoadedImportPlan::Impl {

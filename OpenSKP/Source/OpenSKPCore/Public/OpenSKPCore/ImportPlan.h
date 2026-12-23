@@ -84,6 +84,7 @@ struct PlannedMesh {
     std::string resource_id;
     std::string definition_name;
     bool is_root_loose_geometry = false;
+    bool is_skewed_variant = false;
     std::string asset_name;
     std::vector<PlannedSection> sections;
     std::size_t triangle_count = 0;
@@ -233,5 +234,32 @@ OPENSKPCORE_API bool ComputePlacedWorldBoundsCm(
     const ImportPlan& plan,
     Vec3d& out_min_cm,
     Vec3d& out_max_cm) noexcept;
+
+// Pure translation / quaternion-rotation / scale transform matching Unreal's FTransform
+// (no shear). Used both to detect skewed placements in OpenSKPCore and to verify in
+// Level 1 tests that Unreal's TRS hierarchy places every vertex at its exact position.
+struct UnrealTRS {
+    Vec3d translation{};
+    std::array<double, 4> rotation_xyzw{0.0, 0.0, 0.0, 1.0};
+    Vec3d scale{1.0, 1.0, 1.0};
+};
+
+OPENSKPCORE_API UnrealTRS DecomposeMatrixToUnrealTRS(
+    const std::array<double, 16>& row_matrix) noexcept;
+
+OPENSKPCORE_API UnrealTRS ComposeUnrealTRS(
+    const UnrealTRS& child,
+    const UnrealTRS& parent) noexcept;
+
+OPENSKPCORE_API std::array<double, 16> UnrealTRSToRowMatrix(
+    const UnrealTRS& trs) noexcept;
+
+// Opens utf8_path, compares every placed vertex's exact SketchUp world position against
+// the world position produced by Unreal's shear-free FTransform hierarchy on the built
+// ImportPlan, and returns the maximum distance error in Unreal centimetres.
+OPENSKPCORE_API bool MeasureMaxUnrealTRSVertexErrorCm(
+    std::string_view utf8_path,
+    double& out_max_error_cm,
+    std::size_t& out_vertices_checked) noexcept;
 
 } // namespace openskp_unreal
