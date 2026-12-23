@@ -436,11 +436,12 @@ double MaxMeshVertexWorldErrorCm(
 
 // SPEC sections 4 & 5 (#12): detect placements where Unreal's shear-free FTransform
 // hierarchy would place any mesh vertex more than 0.01 cm from SketchUp's exact world
-// position. For those placements only, bake the residual linear transform
-//   B = L_exact * inv(L_child_ue)   (with det(B) > 0)
+// position. For those placements only, keep the actor's decomposed local rotation and
+// scale (adjusting only its local pivot translation when an ancestor's shear moved the
+// pivot) and bake only the residual linear transform
+//   B = L_exact * inv(L_child_ue)   (always det(B) > 0)
 // into a shared Static Mesh variant (updating normals by transpose(inv(B)) and keeping
-// triangle winding intact) and assign the node a clean shear-free local transform under
-// its parent. Models with no skewed placements are left completely unchanged.
+// triangle winding intact). Models with no skewed placements are left unchanged.
 void ResolveSkewedPlacements(ImportPlan& plan) {
     constexpr double kSkewToleranceCm = 0.01;
 
@@ -547,26 +548,25 @@ void ResolveSkewedPlacements(ImportPlan& plan) {
                 Mat3d inv_l_parent_ue{};
                 if (Invert3x3(l_parent_ue, inv_l_parent_ue)) {
                     const Mat3d l_exact = ExtractLinear3x3(node_exact_world);
-                    const double det_exact = Determinant3x3(l_exact);
-                    const double det_parent = Determinant3x3(l_parent_ue);
-                    const double sign_x = (det_exact * det_parent < 0.0) ? -1.0 : 1.0;
 
-                    // Solve local translation T_c so Unreal places the actor pivot at T_exact:
-                    //   T_c * L_parent_ue + T_parent_ue = T_exact
-                    const Vec3d delta_t{
-                        node_exact_world[12] - parent_ue_mat[12],
-                        node_exact_world[13] - parent_ue_mat[13],
-                        node_exact_world[14] - parent_ue_mat[14],
-                    };
-                    const Vec3d local_t = TransformVecRow3x3(delta_t, inv_l_parent_ue);
+                    // Keep the actor's real decomposed rotation and scale (SPEC section 4, #12),
+                    // adjusting only the local pivot translation when an ancestor's shear caused
+                    // Unreal's world pivot to drift from SketchUp's exact world pivot.
+                    UnrealTRS kept_local = node_local_trs;
+                    const double dx_pivot = node_ue_world.translation.x - node_exact_world[12];
+                    const double dy_pivot = node_ue_world.translation.y - node_exact_world[13];
+                    const double dz_pivot = node_ue_world.translation.z - node_exact_world[14];
+                    if (dx_pivot * dx_pivot + dy_pivot * dy_pivot + dz_pivot * dz_pivot > 1e-12) {
+                        const Vec3d delta_t{
+                            node_exact_world[12] - parent_ue_mat[12],
+                            node_exact_world[13] - parent_ue_mat[13],
+                            node_exact_world[14] - parent_ue_mat[14],
+                        };
+                        kept_local.translation = TransformVecRow3x3(delta_t, inv_l_parent_ue);
+                    }
 
-                    UnrealTRS clean_local;
-                    clean_local.translation = local_t;
-                    clean_local.rotation_xyzw = {0.0, 0.0, 0.0, 1.0};
-                    clean_local.scale = Vec3d{sign_x, 1.0, 1.0};
-
-                    const UnrealTRS clean_world = ComposeUnrealTRS(clean_local, parent_ue_world);
-                    const Mat3d l_child_ue = ExtractLinear3x3(UnrealTRSToRowMatrix(clean_world));
+                    const UnrealTRS kept_world = ComposeUnrealTRS(kept_local, parent_ue_world);
+                    const Mat3d l_child_ue = ExtractLinear3x3(UnrealTRSToRowMatrix(kept_world));
                     Mat3d inv_l_child_ue{};
                     if (Invert3x3(l_child_ue, inv_l_child_ue)) {
                         const Mat3d bake = Multiply3x3(l_exact, inv_l_child_ue);
@@ -577,8 +577,8 @@ void ResolveSkewedPlacements(ImportPlan& plan) {
                         }
                         baked_meshes[baked_idx - base_mesh_count].placed_count += 1;
                         node.mesh_index = baked_idx;
-                        node.local_matrix_ue = UnrealTRSToRowMatrix(clean_local);
-                        node_ue_world = clean_world;
+                        node.local_matrix_ue = UnrealTRSToRowMatrix(kept_local);
+                        node_ue_world = kept_world;
                     }
                 }
             }
@@ -1361,10 +1361,46 @@ UnrealTRS ComposeUnrealTRS(const UnrealTRS& child, const UnrealTRS& parent) noex
         child.scale.x < 0.0 || child.scale.y < 0.0 || child.scale.z < 0.0 ||
         parent.scale.x < 0.0 || parent.scale.y < 0.0 || parent.scale.z < 0.0;
     if (has_negative_scale) {
+        // Match Unreal's FTransform negative-scale composition: multiply matrices with scale,
+        // keep DesiredScale = child.scale * parent.scale, normalize each basis row, reapply
+        // the signs of DesiredScale to the normalized rows, and extract the rotation quaternion.
         const std::array<double, 16> prod = MultiplyRowMatrices(
             UnrealTRSToRowMatrix(child),
             UnrealTRSToRowMatrix(parent));
-        return DecomposeMatrixToUnrealTRS(prod);
+        const Vec3d desired_scale{
+            child.scale.x * parent.scale.x,
+            child.scale.y * parent.scale.y,
+            child.scale.z * parent.scale.z,
+        };
+        const double desired_arr[3] = {desired_scale.x, desired_scale.y, desired_scale.z};
+
+        Mat3d axes{};
+        bool zero_axis = false;
+        for (std::size_t r = 0; r < 3; ++r) {
+            const double rx = prod[r * 4 + 0];
+            const double ry = prod[r * 4 + 1];
+            const double rz = prod[r * 4 + 2];
+            const double len = std::sqrt(rx * rx + ry * ry + rz * rz);
+            const double sign = (desired_arr[r] < 0.0) ? -1.0 : 1.0;
+            if (std::isfinite(len) && len > 1e-8) {
+                axes.m[r * 3 + 0] = sign * (rx / len);
+                axes.m[r * 3 + 1] = sign * (ry / len);
+                axes.m[r * 3 + 2] = sign * (rz / len);
+            } else {
+                zero_axis = true;
+                axes.m[r * 3 + 0] = 0.0;
+                axes.m[r * 3 + 1] = 0.0;
+                axes.m[r * 3 + 2] = 0.0;
+            }
+        }
+
+        UnrealTRS out;
+        out.translation = Vec3d{prod[12], prod[13], prod[14]};
+        out.scale = desired_scale;
+        out.rotation_xyzw = zero_axis
+            ? std::array<double, 4>{0.0, 0.0, 0.0, 1.0}
+            : RowRotationMatrixToQuat(axes);
+        return out;
     }
 
     UnrealTRS out;

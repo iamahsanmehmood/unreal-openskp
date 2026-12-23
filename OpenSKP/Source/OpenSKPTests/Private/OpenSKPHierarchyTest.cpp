@@ -1517,30 +1517,32 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	UWorld* TempWorld = UWorld::CreateWorld(
-		EWorldType::Editor,
-		/*bInformEngineOfWorld=*/false,
-		TEXT("OpenSKPHierarchySkewedTestWorld"));
-	TestNotNull(TEXT("Created isolated skewed test world"), TempWorld);
-	if (!TempWorld)
+	UWorld* EditorWorld = (GEditor != nullptr) ? GEditor->GetEditorWorldContext().World() : nullptr;
+	TestNotNull(TEXT("Have editor world for skewed parts test"), EditorWorld);
+	if (!EditorWorld)
 	{
 		return false;
 	}
 
 	const FString BaseContentPath = TEXT("/Game/OpenSKPTests/HierarchySkewed");
+	const TSet<AActor*> BeforeActors = SnapshotWorldActors(EditorWorld);
 	ON_SCOPE_EXIT
 	{
+		for (AActor* Actor : CollectNewlySpawnedActors(EditorWorld, BeforeActors))
+		{
+			if (IsValid(Actor))
+			{
+				EditorWorld->EditorDestroyActor(Actor, /*bShouldModifyLevel=*/false);
+			}
+		}
 		ClearHierarchyDirtyPackages(BaseContentPath);
-		TempWorld->DestroyWorld(/*bInformEngineOfWorld=*/false);
 	};
-
-	const TSet<AActor*> BeforeActors = SnapshotWorldActors(TempWorld);
 
 	UE::Interchange::FScopedSourceData ScopedSource(SkpPath);
 	FImportAssetParameters Params;
 	Params.bIsAutomated = true;
 	Params.bReplaceExisting = true;
-	Params.ImportLevel = TempWorld->PersistentLevel;
+	Params.ImportLevel = EditorWorld->PersistentLevel;
 
 	const double StartSec = FPlatformTime::Seconds();
 	const bool bImported = UInterchangeManager::GetInterchangeManager().ImportScene(
@@ -1551,7 +1553,7 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("skewed.skp ImportScene completed in %.3f s"), ElapsedSec));
 	TestTrue(TEXT("skewed.skp ImportScene succeeded"), bImported);
 
-	const TArray<AActor*> SpawnedActors = CollectNewlySpawnedActors(TempWorld, BeforeActors);
+	const TArray<AActor*> SpawnedActors = CollectNewlySpawnedActors(EditorWorld, BeforeActors);
 	TestEqual(TEXT("skewed.skp spawned 11 actors (1 root + 10 nodes)"), SpawnedActors.Num(), 11);
 
 	TMap<FString, AActor*> ActorsByLabel;
@@ -1569,7 +1571,9 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("skewed.skp has 5 placed StaticMeshActors"), MeshActorCount, 5);
 
-	// Verify 3 Static Meshes (Block + Block_skewed shared by Turned 30 deg & Mirrored turned 30 deg + Block_skewed_2):
+	// Verify 4 Static Meshes (Block shared by Reference & Aligned block, plus 3 skewed variants
+	// because each skewed actor keeps its real rotation and Mirrored turned 30 deg has a distinct
+	// negative-scale Unreal world orientation):
 	auto GetActorMesh = [&](const TCHAR* Label) -> UStaticMesh*
 	{
 		if (AStaticMeshActor* SMA = Cast<AStaticMeshActor>(ActorsByLabel.FindRef(Label)))
@@ -1577,6 +1581,19 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 			return SMA->GetStaticMeshComponent() ? SMA->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
 		}
 		return nullptr;
+	};
+
+	auto CountStaticMeshesUnderPath = [](const FString& RootPath) -> int32
+	{
+		FAssetRegistryModule& AssetRegistryModule =
+			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		FARFilter Filter;
+		Filter.PackagePaths.Add(FName(*RootPath));
+		Filter.bRecursivePaths = true;
+		Filter.ClassPaths.Add(UStaticMesh::StaticClass()->GetClassPathName());
+		TArray<FAssetData> FoundAssets;
+		AssetRegistryModule.Get().GetAssets(Filter, FoundAssets);
+		return FoundAssets.Num();
 	};
 
 	UStaticMesh* RefMesh = GetActorMesh(TEXT("Reference"));
@@ -1591,14 +1608,36 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Mirrored turned 30 deg has StaticMesh"), Mirrored30Mesh);
 	TestNotNull(TEXT("Deep turned 40 deg has StaticMesh"), Deep40Mesh);
 
+	const int32 StaticMeshAssetCountPass1 = CountStaticMeshesUnderPath(BaseContentPath);
+	TestEqual(TEXT("skewed.skp creates 4 Static Mesh assets on first import"), StaticMeshAssetCountPass1, 4);
+
 	if (RefMesh && AlignedMesh && Turned30Mesh && Mirrored30Mesh && Deep40Mesh)
 	{
 		TestTrue(TEXT("Reference and Aligned block share base Block mesh"), RefMesh == AlignedMesh);
 		TestEqual(TEXT("Base mesh name == 'Block'"), RefMesh->GetName(), TEXT("Block"));
-		TestTrue(TEXT("Turned 30 deg and Mirrored turned 30 deg share one skewed mesh"), Turned30Mesh == Mirrored30Mesh);
-		TestTrue(TEXT("Skewed mesh is distinct from base Block"), Turned30Mesh != RefMesh);
-		TestTrue(TEXT("Deep turned 40 deg uses its own skewed mesh"), Deep40Mesh != RefMesh && Deep40Mesh != Turned30Mesh);
+		TestTrue(TEXT("Turned 30 deg uses a skewed variant distinct from Block"), Turned30Mesh != RefMesh);
+		TestTrue(TEXT("Deep turned 40 deg uses its own skewed variant"), Deep40Mesh != RefMesh && Deep40Mesh != Turned30Mesh);
+		TestTrue(
+			TEXT("Mirrored turned 30 deg uses its own skewed variant"),
+			Mirrored30Mesh != RefMesh && Mirrored30Mesh != Turned30Mesh && Mirrored30Mesh != Deep40Mesh);
 	}
+
+	// Verify skewed actors keep their real SketchUp rotation (not zeroed to identity):
+	auto CheckRelativeYawDeg = [&](const TCHAR* Label, double ExpectedYawDeg)
+	{
+		AActor* Actor = ActorsByLabel.FindRef(Label);
+		TestNotNull(FString::Printf(TEXT("Found actor '%s' for rotation check"), Label), Actor);
+		if (Actor && Actor->GetRootComponent())
+		{
+			const double ActualYaw = Actor->GetRootComponent()->GetRelativeRotation().Yaw;
+			TestTrue(
+				FString::Printf(TEXT("'%s' keeps relative Yaw %.2f deg (actual %.2f deg)"), Label, ExpectedYawDeg, ActualYaw),
+				FMath::IsNearlyEqual(FMath::FindDeltaAngleDegrees(ActualYaw, ExpectedYawDeg), 0.0, 0.1));
+		}
+	};
+	CheckRelativeYawDeg(TEXT("Turned 30 deg"), -30.0);
+	CheckRelativeYawDeg(TEXT("Deep turned 40 deg"), -25.0);
+	CheckRelativeYawDeg(TEXT("Mirrored turned 30 deg"), -30.0);
 
 	// Verify exact world-placed vertex bounding box matches tests/expected/skewed.json within 0.1 cm,
 	// AND verify every placed triangle's world normal aligns with outward vertex normals (no inside-out faces):
@@ -1676,18 +1715,26 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 		FString::Printf(TEXT("skewed.skp world bounds.max (%s) matches expected (%s)"), *PlacedWorldBounds.Max.ToString(), *ExpectedMax.ToString()),
 		FVector::Dist(PlacedWorldBounds.Max, ExpectedMax) <= 0.1);
 
-	// Reimporting skewed.skp into the same level keeps 11 actors (no duplicates):
+	// Reimporting skewed.skp into the same level keeps 11 actors AND the exact same Static Mesh asset count (no duplicates):
 	{
 		UE::Interchange::FScopedSourceData ScopedSource2(SkpPath);
 		FImportAssetParameters Params2;
 		Params2.bIsAutomated = true;
 		Params2.bReplaceExisting = true;
-		Params2.ImportLevel = TempWorld->PersistentLevel;
+		Params2.ImportLevel = EditorWorld->PersistentLevel;
 		TestTrue(
 			TEXT("skewed.skp second ImportScene into same level succeeded"),
 			UInterchangeManager::GetInterchangeManager().ImportScene(BaseContentPath, ScopedSource2.GetSourceData(), Params2));
-		const TArray<AActor*> AfterReimportActors = CollectNewlySpawnedActors(TempWorld, BeforeActors);
+		const TArray<AActor*> AfterReimportActors = CollectNewlySpawnedActors(EditorWorld, BeforeActors);
 		TestEqual(TEXT("skewed.skp reimport keeps 11 actors (no duplicates)"), AfterReimportActors.Num(), 11);
+		const int32 StaticMeshAssetCountPass2 = CountStaticMeshesUnderPath(BaseContentPath);
+		TestEqual(
+			TEXT("skewed.skp reimport keeps exact same Static Mesh asset count (4, no duplicates)"),
+			StaticMeshAssetCountPass2,
+			StaticMeshAssetCountPass1);
+		CheckRelativeYawDeg(TEXT("Turned 30 deg"), -30.0);
+		CheckRelativeYawDeg(TEXT("Deep turned 40 deg"), -25.0);
+		CheckRelativeYawDeg(TEXT("Mirrored turned 30 deg"), -30.0);
 	}
 
 	return true;

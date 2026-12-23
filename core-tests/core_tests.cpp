@@ -2204,9 +2204,8 @@ void TestPlacementIds(const std::filesystem::path& repo_root, TestContext& ctx) 
 }
 
 void TestSkewedParts(const std::filesystem::path& repo_root, TestContext& ctx) {
-    // 1. skewed.skp: verify exact bounds under Unreal's shear-free TRS hierarchy, shared baked mesh
-    // for placements with identical skew (Turned 30 deg + Mirrored turned 30 deg), corrected normals,
-    // and untouched unskewed parts (Reference + Aligned block).
+    // 1. skewed.skp: verify exact bounds under Unreal's shear-free TRS hierarchy, preserved actor
+    // rotations on skewed placements, corrected normals, and untouched unskewed parts (Reference + Aligned block).
     {
         const std::filesystem::path skp_path = repo_root / "tests" / "models" / "skewed.skp";
         const std::filesystem::path json_path = repo_root / "tests" / "expected" / "skewed.json";
@@ -2224,28 +2223,57 @@ void TestSkewedParts(const std::filesystem::path& repo_root, TestContext& ctx) {
                 ctx.CheckEq(plan.tags.size(), counts.at("tags").get<std::size_t>(), "skewed tags == 1");
                 ctx.CheckEq(plan.scene_count, counts.at("scenes").get<std::size_t>(), "skewed scenes == 2");
 
-                // Base Block (Reference + Aligned block) + Block_skewed (Turned 30 deg + Mirrored turned 30 deg)
-                // + Block_skewed_2 (Deep turned 40 deg) = 3 Static Mesh assets total.
-                ctx.CheckEq(plan.meshes.size(), std::size_t{3}, "skewed creates 3 meshes (1 base + 2 shared skewed variants)");
-                if (plan.meshes.size() == 3) {
+                // Keeping each actor's real rotation produces 4 Static Mesh assets on skewed.skp:
+                // - Block (Reference + Aligned block, placed 2x)
+                // - Block_skewed (Turned 30 deg: W_ue has Yaw -30 deg)
+                // - Block_skewed_2 (Deep turned 40 deg: W_ue has Yaw -40 deg)
+                // - Block_skewed_3 (Mirrored turned 30 deg: Unreal's negative-scale composition shifts
+                //   W_ue Yaw to +31.90 deg, giving a distinct residual B from Turned 30 deg)
+                ctx.CheckEq(plan.meshes.size(), std::size_t{4}, "skewed creates 4 meshes (1 base + 3 skewed variants)");
+                if (plan.meshes.size() == 4) {
                     ctx.CheckEq(plan.meshes[0].asset_name, std::string("Block"), "skewed mesh[0] == Block");
                     ctx.Check(!plan.meshes[0].is_skewed_variant, "skewed mesh[0] is not skewed variant");
                     ctx.CheckEq(plan.meshes[0].placed_count, std::size_t{2}, "Block placed_count == 2 (Reference + Aligned)");
 
                     ctx.CheckEq(plan.meshes[1].asset_name, std::string("Block_skewed"), "skewed mesh[1] == Block_skewed");
                     ctx.Check(plan.meshes[1].is_skewed_variant, "skewed mesh[1] is skewed variant");
-                    ctx.CheckEq(
-                        plan.meshes[1].placed_count,
-                        std::size_t{2},
-                        "Block_skewed shared by Turned 30 deg and Mirrored turned 30 deg (placed_count == 2)");
+                    ctx.CheckEq(plan.meshes[1].placed_count, std::size_t{1}, "Block_skewed placed_count == 1 (Turned 30 deg)");
 
                     ctx.CheckEq(plan.meshes[2].asset_name, std::string("Block_skewed_2"), "skewed mesh[2] == Block_skewed_2");
                     ctx.Check(plan.meshes[2].is_skewed_variant, "skewed mesh[2] is skewed variant");
-                    ctx.CheckEq(
-                        plan.meshes[2].placed_count,
-                        std::size_t{1},
-                        "Block_skewed_2 used by Deep turned 40 deg (placed_count == 1)");
+                    ctx.CheckEq(plan.meshes[2].placed_count, std::size_t{1}, "Block_skewed_2 placed_count == 1 (Deep turned 40 deg)");
+
+                    ctx.CheckEq(plan.meshes[3].asset_name, std::string("Block_skewed_3"), "skewed mesh[3] == Block_skewed_3");
+                    ctx.Check(plan.meshes[3].is_skewed_variant, "skewed mesh[3] is skewed variant");
+                    ctx.CheckEq(plan.meshes[3].placed_count, std::size_t{1}, "Block_skewed_3 placed_count == 1 (Mirrored turned 30 deg)");
                 }
+
+                // Verify skewed placements keep their real local turn on the actor (not zeroed to identity):
+                auto find_node_recursive = [](auto& self, const PlannedNode& root, const std::string& label) -> const PlannedNode* {
+                    if (root.actor_label == label) {
+                        return &root;
+                    }
+                    for (const PlannedNode& child : root.children) {
+                        if (const PlannedNode* hit = self(self, child, label)) {
+                            return hit;
+                        }
+                    }
+                    return nullptr;
+                };
+                auto check_local_yaw_deg = [&](const std::string& label, double expected_yaw_deg) {
+                    const PlannedNode* node = find_node_recursive(find_node_recursive, plan.root_node, label);
+                    ctx.Check(node != nullptr, "skewed found node " + label);
+                    if (!node) {
+                        return;
+                    }
+                    const UnrealTRS trs = DecomposeMatrixToUnrealTRS(node->local_matrix_ue);
+                    const double yaw_rad = 2.0 * std::atan2(trs.rotation_xyzw[2], trs.rotation_xyzw[3]);
+                    const double yaw_deg = yaw_rad * (180.0 / 3.14159265358979323846);
+                    ctx.CheckNear(yaw_deg, expected_yaw_deg, 0.05, label + " keeps local yaw " + std::to_string(expected_yaw_deg) + " deg");
+                };
+                check_local_yaw_deg("Turned 30 deg", -30.0);
+                check_local_yaw_deg("Deep turned 40 deg", -25.0);
+                check_local_yaw_deg("Mirrored turned 30 deg", -30.0);
 
                 // Verify every baked mesh's vertex normals match its baked triangle face normals (winding intact).
                 for (const PlannedMesh& mesh : plan.meshes) {
@@ -2303,6 +2331,147 @@ void TestSkewedParts(const std::filesystem::path& repo_root, TestContext& ctx) {
                 ctx.CheckNear(trs_max.y, exp_bounds.at("max")[1].get<double>(), 0.1, "skewed TRS bounds.max.y");
                 ctx.CheckNear(trs_max.z, exp_bounds.at("max")[2].get<double>(), 0.1, "skewed TRS bounds.max.z");
             }
+        }
+    }
+
+    // 1b. Synthetic sharing + offset grandchild under skewed parent:
+    // Two 30-deg-turned placements inside two 2x-stretched groups (one rotated 90 deg in world)
+    // must keep their real turn AND share ONE baked mesh; a grandchild with a non-zero local
+    // translation inside a skewed intermediate group must still land within 0.001 cm.
+    {
+        openskp::InstancedScene synth;
+        openskp::GltfMaterial mat;
+        mat.name = "Sand";
+        mat.double_sided = true;
+        synth.gltf_materials.push_back(mat);
+
+        openskp::InstancedMeshResource res;
+        res.id = "mesh_0";
+        res.definition_id = openskp::EntityId{1};
+        res.definition_name = "Block";
+        openskp::LocalPrimitive prim;
+        // 1m x 0.6m x 0.4m box triangle corner sample (glTF Y-up metres)
+        prim.positions = {
+            0.0f, 0.0f, 0.0f,
+            1.0f, 0.0f, 0.0f,
+            1.0f, 0.4f, 0.6f,
+        };
+        prim.normals = {
+            0.0f, 1.0f, 0.0f,
+            0.0f, 1.0f, 0.0f,
+            0.0f, 1.0f, 0.0f,
+        };
+        prim.uvs = {0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f};
+        prim.indices = {0, 1, 2};
+        prim.material_index = 0;
+        res.primitives.push_back(std::move(prim));
+        synth.mesh_resources.push_back(std::move(res));
+
+        // glTF column-major helper for Y-up rotation around +Y (which maps to Unreal Z-up yaw)
+        auto make_gltf_rot_y = [](double deg, double tx, double tz) {
+            const double rad = deg * (3.14159265358979323846 / 180.0);
+            const double c = std::cos(rad);
+            const double s = std::sin(rad);
+            // Column-major: col0=(c, 0, -s, 0), col1=(0, 1, 0, 0), col2=(s, 0, c, 0), col3=(tx, 0, tz, 1)
+            return std::array<double, 16>{
+                c, 0.0, -s, 0.0,
+                0.0, 1.0, 0.0, 0.0,
+                s, 0.0, c, 0.0,
+                tx, 0.0, tz, 1.0,
+            };
+        };
+        auto mul_gltf_col = [](const std::array<double, 16>& a, const std::array<double, 16>& b) {
+            std::array<double, 16> out{};
+            for (std::size_t col = 0; col < 4; ++col) {
+                for (std::size_t row = 0; row < 4; ++row) {
+                    double sum = 0.0;
+                    for (std::size_t k = 0; k < 4; ++k) {
+                        sum += a[k * 4 + row] * b[col * 4 + k];
+                    }
+                    out[col * 4 + row] = sum;
+                }
+            }
+            return out;
+        };
+
+        const std::array<double, 16> scale_x2 = {
+            2.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        };
+
+        // Group A: scale X by 2, child turned 30 deg
+        openskp::InstancedNode group_a;
+        group_a.name = "Group A";
+        group_a.definition_name = "GroupA";
+        group_a.matrix = scale_x2;
+        openskp::InstancedNode child_a;
+        child_a.name = "Copy A";
+        child_a.definition_name = "Block";
+        child_a.mesh_resource_id = "mesh_0";
+        child_a.matrix = make_gltf_rot_y(30.0, 0.0, 0.0);
+        group_a.children.push_back(child_a);
+
+        // Group B: rotated 90 deg in world AND stretched 2x along its local X; child turned 30 deg
+        openskp::InstancedNode group_b;
+        group_b.name = "Group B";
+        group_b.definition_name = "GroupB";
+        group_b.matrix = mul_gltf_col(make_gltf_rot_y(90.0, 5.0, 0.0), scale_x2);
+        openskp::InstancedNode child_b = child_a;
+        child_b.name = "Copy B";
+        group_b.children.push_back(child_b);
+
+        // Group C: 2x stretch -> intermediate group turned 15 deg -> grandchild with non-zero translation (0.5m, 0.3m) and 25 deg turn
+        openskp::InstancedNode group_c;
+        group_c.name = "Group C";
+        group_c.definition_name = "GroupC";
+        group_c.matrix = scale_x2;
+        openskp::InstancedNode mid_c;
+        mid_c.name = "Mid C";
+        mid_c.definition_name = "MidC";
+        mid_c.matrix = make_gltf_rot_y(15.0, 0.25, 0.0);
+        openskp::InstancedNode leaf_c;
+        leaf_c.name = "Offset Leaf C";
+        leaf_c.definition_name = "Block";
+        leaf_c.mesh_resource_id = "mesh_0";
+        leaf_c.matrix = make_gltf_rot_y(25.0, 0.5, 0.3);
+        mid_c.children.push_back(leaf_c);
+        group_c.children.push_back(mid_c);
+
+        // Also keep one unskewed reference so base Block remains placed
+        openskp::InstancedNode ref;
+        ref.name = "Ref";
+        ref.definition_name = "Block";
+        ref.mesh_resource_id = "mesh_0";
+        synth.scene_hierarchy.children = {ref, group_a, group_b, group_c};
+
+        const LoadedImportPlan synth_loaded = LoadedImportPlan::FromScene(synth, "synth_skew_share");
+        ctx.Check(synth_loaded.ok() && synth_loaded.plan() != nullptr, "synth_skew_share FromScene ok");
+        if (synth_loaded.ok() && synth_loaded.plan() != nullptr) {
+            const ImportPlan& sp = *synth_loaded.plan();
+            // 3 meshes total: Block (Ref), Block_skewed (shared by Copy A & Copy B!), Block_skewed_2 (Offset Leaf C)
+            ctx.CheckEq(sp.meshes.size(), std::size_t{3}, "synth_skew_share creates 3 meshes (Copy A and Copy B share 1)");
+            if (sp.meshes.size() == 3) {
+                ctx.CheckEq(sp.meshes[1].placed_count, std::size_t{2}, "Copy A and Copy B share Block_skewed despite 90-deg parent rotation");
+            }
+            // Check exact vertex positions for Offset Leaf C under Unreal TRS composition:
+            const PlannedNode& n_gc = sp.root_node.children[3];
+            const PlannedNode& n_mc = n_gc.children[0];
+            const PlannedNode& n_lc = n_mc.children[0];
+            const UnrealTRS w_gc = DecomposeMatrixToUnrealTRS(n_gc.local_matrix_ue);
+            const UnrealTRS w_mc = ComposeUnrealTRS(DecomposeMatrixToUnrealTRS(n_mc.local_matrix_ue), w_gc);
+            const UnrealTRS w_lc = ComposeUnrealTRS(DecomposeMatrixToUnrealTRS(n_lc.local_matrix_ue), w_mc);
+            const std::array<double, 16> m_ue = UnrealTRSToRowMatrix(w_lc);
+            // Exact world of leaf_c origin (0,0,0) in SketchUp -> UE cm:
+            // glTF world = group_c * mid_c * leaf_c
+            const std::array<double, 16> g_exact = mul_gltf_col(group_c.matrix, mul_gltf_col(mid_c.matrix, leaf_c.matrix));
+            const double ex_x = g_exact[12] * 100.0;
+            const double ex_y = g_exact[14] * 100.0;
+            const double ex_z = g_exact[13] * 100.0;
+            ctx.CheckNear(m_ue[12], ex_x, 0.01, "Offset Leaf C world pivot X matches exact SketchUp world");
+            ctx.CheckNear(m_ue[13], ex_y, 0.01, "Offset Leaf C world pivot Y matches exact SketchUp world");
+            ctx.CheckNear(m_ue[14], ex_z, 0.01, "Offset Leaf C world pivot Z matches exact SketchUp world");
         }
     }
 
