@@ -1037,6 +1037,151 @@ ImportPlan BuildPlanFromSceneInternal(
         plan.tags.push_back(std::move(tag));
     }
 
+    // 6. Saved SketchUp scenes as cameras (SPEC section 14, #13).
+    // Unlike mesh geometry (Y-up metres), openskp::Page camera coordinates and
+    // ortho_height stay in SketchUp's native inches with Z up. Convert via
+    //   Unreal (X, Y, Z) cm = (x, -y, z) * 2.54.
+    {
+        constexpr double kInchesToCm = 2.54;
+        constexpr double kAspect16x9 = 16.0 / 9.0;
+        constexpr double kPi = 3.14159265358979323846;
+
+        auto cross3 = [](const Vec3d& a, const Vec3d& b) noexcept {
+            return Vec3d{
+                a.y * b.z - a.z * b.y,
+                a.z * b.x - a.x * b.z,
+                a.x * b.y - a.y * b.x,
+            };
+        };
+        auto norm3 = [](const Vec3d& v) noexcept {
+            return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        };
+        auto is_finite3 = [](const Vec3d& v) noexcept {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        };
+
+        std::unordered_map<std::string, std::size_t> camera_uid_ordinals;
+        std::set<std::string, UnsignedLexCompare> used_camera_uids_lower;
+        plan.cameras.reserve(scene.pages.size());
+
+        for (const openskp::Page& page : scene.pages) {
+            const std::optional<bool> saves_cam = page.use_camera();
+            if (saves_cam.has_value() && !(*saves_cam)) {
+                continue;
+            }
+            if (!page.eye.has_value() || !page.target.has_value() || !page.up.has_value()) {
+                continue;
+            }
+
+            const Vec3d eye_cm{
+                (*page.eye)[0] * kInchesToCm,
+                -(*page.eye)[1] * kInchesToCm,
+                (*page.eye)[2] * kInchesToCm,
+            };
+            const Vec3d target_cm{
+                (*page.target)[0] * kInchesToCm,
+                -(*page.target)[1] * kInchesToCm,
+                (*page.target)[2] * kInchesToCm,
+            };
+            const Vec3d raw_up{
+                (*page.up)[0],
+                -(*page.up)[1],
+                (*page.up)[2],
+            };
+            if (!is_finite3(eye_cm) || !is_finite3(target_cm) || !is_finite3(raw_up)) {
+                continue;
+            }
+
+            const Vec3d look{
+                target_cm.x - eye_cm.x,
+                target_cm.y - eye_cm.y,
+                target_cm.z - eye_cm.z,
+            };
+            const double look_len = norm3(look);
+            if (!std::isfinite(look_len) || look_len <= 1e-8) {
+                continue;
+            }
+            const Vec3d fwd{look.x / look_len, look.y / look_len, look.z / look_len};
+
+            Vec3d up_in = raw_up;
+            const double raw_up_len = norm3(up_in);
+            if (!std::isfinite(raw_up_len) || raw_up_len <= 1e-8) {
+                up_in = (std::fabs(fwd.z) > 0.99) ? Vec3d{0.0, -1.0, 0.0} : Vec3d{0.0, 0.0, 1.0};
+            } else {
+                up_in = Vec3d{up_in.x / raw_up_len, up_in.y / raw_up_len, up_in.z / raw_up_len};
+            }
+
+            // Unreal camera local axes in left-handed Z-up space:
+            // +X = forward, +Y = right = normalize(up x forward), +Z = true_up = forward x right.
+            Vec3d right_raw = cross3(up_in, fwd);
+            double right_len = norm3(right_raw);
+            if (!std::isfinite(right_len) || right_len <= 1e-8) {
+                const Vec3d fallback_up = (std::fabs(fwd.z) > 0.99)
+                    ? Vec3d{0.0, -1.0, 0.0}
+                    : Vec3d{0.0, 0.0, 1.0};
+                right_raw = cross3(fallback_up, fwd);
+                right_len = norm3(right_raw);
+            }
+            const Vec3d right{
+                right_raw.x / right_len,
+                right_raw.y / right_len,
+                right_raw.z / right_len,
+            };
+            const Vec3d true_up_raw = cross3(fwd, right);
+            const double true_up_len = norm3(true_up_raw);
+            const Vec3d true_up{
+                true_up_raw.x / true_up_len,
+                true_up_raw.y / true_up_len,
+                true_up_raw.z / true_up_len,
+            };
+
+            PlannedCamera cam;
+            cam.name = page.name.empty() ? std::string("Scene") : page.name;
+            const std::string key = SanitizeUnrealAssetName(cam.name, "Scene");
+            const std::string key_lower = AsciiLowerKey(key);
+            std::size_t& ord_ref = camera_uid_ordinals[key_lower];
+            std::size_t ord = ord_ref++;
+            std::string uid = "c_" + key + "_" + std::to_string(ord);
+            while (used_camera_uids_lower.find(AsciiLowerKey(uid)) != used_camera_uids_lower.end()) {
+                ord = ord_ref++;
+                uid = "c_" + key + "_" + std::to_string(ord);
+            }
+            used_camera_uids_lower.insert(AsciiLowerKey(uid));
+            cam.uid = std::move(uid);
+
+            cam.eye_cm = eye_cm;
+            cam.target_cm = target_cm;
+            cam.forward = fwd;
+            cam.right = right;
+            cam.up = true_up;
+            cam.world_matrix_ue = {
+                fwd.x, fwd.y, fwd.z, 0.0,
+                right.x, right.y, right.z, 0.0,
+                true_up.x, true_up.y, true_up.z, 0.0,
+                eye_cm.x, eye_cm.y, eye_cm.z, 1.0,
+            };
+            cam.parallel = page.parallel;
+            cam.aspect_ratio = kAspect16x9;
+
+            const double vfov = (std::isfinite(page.fov) && page.fov > 0.0 && page.fov < 179.0)
+                ? page.fov
+                : 35.0;
+            cam.fov_vertical_deg = vfov;
+            cam.fov_horizontal_16_9_deg =
+                2.0 * std::atan(std::tan((vfov * kPi / 180.0) * 0.5) * kAspect16x9) * (180.0 / kPi);
+
+            if (page.parallel) {
+                const double h_in = (std::isfinite(page.ortho_height) && page.ortho_height > 0.0)
+                    ? page.ortho_height
+                    : 0.0;
+                cam.ortho_height_cm = h_in * kInchesToCm;
+                cam.ortho_width_16_9_cm = cam.ortho_height_cm * kAspect16x9;
+            }
+
+            plan.cameras.push_back(std::move(cam));
+        }
+    }
+
     return plan;
 }
 

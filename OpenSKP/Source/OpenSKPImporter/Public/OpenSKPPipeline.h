@@ -70,6 +70,10 @@ class OPENSKPIMPORTER_API UOpenSKPLevelPipeline : public UInterchangeGenericLeve
 public:
 	UOpenSKPLevelPipeline();
 
+	/** Import saved SketchUp scenes as Unreal camera actors grouped under a Scenes actor (on by default). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (DisplayName = "Import Cameras"))
+	bool bImportCameras = true;
+
 	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 protected:
@@ -103,6 +107,12 @@ private:
 		FString ActorFactoryNodeUid;
 		FString MeshFactoryNodeUid;
 		bool bHasMesh = false;
+		bool bIsCamera = false;
+		bool bIsCameraGroupOrNode = false;
+		bool bCameraOrthographic = false;
+		float CameraFieldOfView = 90.0f;
+		float CameraOrthoWidth = 512.0f;
+		float CameraAspectRatio = 16.0f / 9.0f;
 		FTransform LocalTransform = FTransform::Identity;
 		FString ActorLabel;
 		FString SketchUpDefinition;

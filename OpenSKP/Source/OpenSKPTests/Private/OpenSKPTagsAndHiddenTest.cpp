@@ -32,6 +32,7 @@
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "OpenSKPImporterModule.h"
 #include "OpenSKPTranslator.h"
 #include "Serialization/JsonReader.h"
@@ -225,15 +226,23 @@ bool FOpenSKPTagsGardenStudioTest::RunTest(const FString& Parameters)
 		Container->IterateNodesOfType<UInterchangeSceneNode>(
 			[&](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
 			{
+				bool bIsCameraNode = false;
+				FString PayloadKey;
+				UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+					SceneNode,
+					UOpenSKPTranslator::IsCameraNodeAttributeKey,
+					bIsCameraNode,
+					PayloadKey);
+
 				++SceneNodeCount;
 				bool bIsRoot = false;
 				SceneNode->GetCustomIsSceneRoot(bIsRoot);
 
 				TArray<FString> LayerNames;
 				SceneNode->GetLayerNames(LayerNames);
-				if (bIsRoot)
+				if (bIsRoot || bIsCameraNode)
 				{
-					TestEqual(TEXT("Root UInterchangeSceneNode has 0 LayerNames"), LayerNames.Num(), 0);
+					TestEqual(TEXT("Root or camera UInterchangeSceneNode has 0 LayerNames"), LayerNames.Num(), 0);
 				}
 				else
 				{
@@ -249,7 +258,8 @@ bool FOpenSKPTagsGardenStudioTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("garden_studio SceneNode CustomActorVisibility == true"), bActorVis);
 			});
 
-		TestEqual(TEXT("garden_studio translated 100 UInterchangeSceneNodes (1 root + 99 nodes)"), SceneNodeCount, 100);
+		// 1 root + 99 placed nodes + 1 Scenes container + 4 cameras = 105 scene nodes.
+		TestEqual(TEXT("garden_studio translated 105 UInterchangeSceneNodes (1 root + 99 nodes + Scenes + 4 cameras)"), SceneNodeCount, 105);
 		for (const TSharedPtr<FJsonValue>& TagVal : ExpectedRoot->GetArrayField(TEXT("tags")))
 		{
 			const TSharedPtr<FJsonObject> TagObj = TagVal->AsObject();
@@ -312,7 +322,7 @@ bool FOpenSKPTagsGardenStudioTest::RunTest(const FString& Parameters)
 
 	SpawnedActors = CollectSpawnedActorsInWorld(EditorWorld, PreExistingActors);
 	const TSet<AActor*> SpawnedSet(SpawnedActors);
-	TestEqual(TEXT("garden_studio spawned 100 actors (1 root + 99 placed)"), SpawnedActors.Num(), 100);
+	TestEqual(TEXT("garden_studio spawned 105 actors (1 root + 99 placed + Scenes + 4 cameras)"), SpawnedActors.Num(), 105);
 
 	TMap<FName, int32> ActorLayerCounts;
 	int32 HiddenInEditorCount = 0;
@@ -322,9 +332,12 @@ bool FOpenSKPTagsGardenStudioTest::RunTest(const FString& Parameters)
 	for (AActor* Actor : SpawnedActors)
 	{
 		const bool bIsRoot = (Actor->GetAttachParentActor() == nullptr || !SpawnedSet.Contains(Actor->GetAttachParentActor()));
-		if (bIsRoot)
+		const bool bIsScenesOrCamera =
+			(Actor->GetActorLabel() == TEXT("Scenes") && !Actor->IsA<AStaticMeshActor>())
+			|| (Actor->GetAttachParentActor() != nullptr && Actor->GetAttachParentActor()->GetActorLabel() == TEXT("Scenes"));
+		if (bIsRoot || bIsScenesOrCamera)
 		{
-			TestEqual(TEXT("Root actor 'garden_studio' has 0 Layers"), Actor->Layers.Num(), 0);
+			TestEqual(TEXT("Root or camera actor has 0 Layers"), Actor->Layers.Num(), 0);
 		}
 		else
 		{
@@ -464,13 +477,20 @@ bool FOpenSKPTagsAndHiddenModelTest::RunTest(const FString& Parameters)
 		Container->IterateNodesOfType<UInterchangeSceneNode>(
 			[&](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
 			{
+				bool bIsCameraNode = false;
+				FString PayloadKey;
+				UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+					SceneNode,
+					UOpenSKPTranslator::IsCameraNodeAttributeKey,
+					bIsCameraNode,
+					PayloadKey);
 				bool bIsRoot = false;
 				SceneNode->GetCustomIsSceneRoot(bIsRoot);
 				bool bActorVis = true;
 				TestTrue(TEXT("hidden_tags SceneNode sets CustomActorVisibility"), SceneNode->GetCustomActorVisibility(bActorVis));
-				if (bIsRoot)
+				if (bIsRoot || bIsCameraNode)
 				{
-					TestTrue(TEXT("hidden_tags Root SceneNode is visible"), bActorVis);
+					TestTrue(TEXT("hidden_tags Root or camera SceneNode is visible"), bActorVis);
 				}
 				else if (bActorVis)
 				{
@@ -534,9 +554,10 @@ bool FOpenSKPTagsAndHiddenModelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("hidden_tags.skp ImportScene succeeded"), bImported);
 
 	// SPEC section 9: "Nothing is thrown away because it is hidden."
+	// hidden_tags.skp has 1 root + 10 model nodes + 1 Scenes container + 2 cameras = 14 actors.
 	SpawnedActors = CollectSpawnedActorsInWorld(EditorWorld, PreExistingActors);
 	const TSet<AActor*> SpawnedSet(SpawnedActors);
-	TestEqual(TEXT("All 11 actors (1 root + 10 nodes) are imported; nothing thrown away"), SpawnedActors.Num(), ExpectedNonRootNodes + 1);
+	TestEqual(TEXT("All 14 actors (1 root + 10 nodes + Scenes + 2 cameras) are imported"), SpawnedActors.Num(), ExpectedNonRootNodes + 1 + 3);
 
 	TMap<FString, AActor*> ActorsByLabel;
 	TMap<FName, int32> ActorLayerCounts;
@@ -555,11 +576,14 @@ bool FOpenSKPTagsAndHiddenModelTest::RunTest(const FString& Parameters)
 		}
 
 		const bool bIsRoot = (Actor->GetAttachParentActor() == nullptr || !SpawnedSet.Contains(Actor->GetAttachParentActor()));
-		if (bIsRoot)
+		const bool bIsScenesOrCamera =
+			(Actor->GetActorLabel() == TEXT("Scenes") && !Actor->IsA<AStaticMeshActor>())
+			|| (Actor->GetAttachParentActor() != nullptr && Actor->GetAttachParentActor()->GetActorLabel() == TEXT("Scenes"));
+		if (bIsRoot || bIsScenesOrCamera)
 		{
-			TestEqual(TEXT("hidden_tags root actor has 0 Layers"), Actor->Layers.Num(), 0);
-			TestFalse(TEXT("hidden_tags root actor visible in editor"), Actor->IsHiddenEd());
-			TestFalse(TEXT("hidden_tags root actor visible in game"), Actor->IsHidden());
+			TestEqual(TEXT("hidden_tags root or camera actor has 0 Layers"), Actor->Layers.Num(), 0);
+			TestFalse(TEXT("hidden_tags root or camera actor visible in editor"), Actor->IsHiddenEd());
+			TestFalse(TEXT("hidden_tags root or camera actor visible in game"), Actor->IsHidden());
 			continue;
 		}
 
@@ -791,7 +815,7 @@ bool FOpenSKPTagsSaveUnloadReloadPersistenceTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("hidden_tags.skp ImportScene into new level succeeded"), bImported);
 
 	const TArray<AActor*> InitialSpawned = CollectSpawnedActorsInWorld(ImportWorld, PreImportActors);
-	TestEqual(TEXT("Pre-save spawned actor count == 11"), InitialSpawned.Num(), ExpectedNonRootNodes + 1);
+	TestEqual(TEXT("Pre-save spawned actor count == 14 (1 root + 10 nodes + Scenes + 2 cameras)"), InitialSpawned.Num(), ExpectedNonRootNodes + 1 + 3);
 
 	// Create a user-made actor and a user-made Layer ("UserCustomLayer"), then switch that user Layer off
 	// before saving. OpenSKP must persist only layers created by the SketchUp import, so the user's own
@@ -922,7 +946,7 @@ bool FOpenSKPTagsSaveUnloadReloadPersistenceTest::RunTest(const FString& Paramet
 			ReloadedSubtree.Add(Actor);
 		}
 	}
-	TestEqual(TEXT("Reloaded level preserves all 11 SketchUp actors (1 root + 10 nodes)"), ReloadedSubtree.Num(), ExpectedNonRootNodes + 1);
+	TestEqual(TEXT("Reloaded level preserves all 14 SketchUp actors (1 root + 10 nodes + Scenes + 2 cameras)"), ReloadedSubtree.Num(), ExpectedNonRootNodes + 1 + 3);
 
 	TMap<FString, AActor*> ReloadedByLabel;
 	int32 ReloadedNotVisibleEditorCount = 0;
@@ -933,10 +957,13 @@ bool FOpenSKPTagsSaveUnloadReloadPersistenceTest::RunTest(const FString& Paramet
 	for (AActor* Actor : ReloadedSubtree)
 	{
 		ReloadedByLabel.Add(Actor->GetActorLabel(), Actor);
-		if (Actor == ReloadedRoot)
+		const bool bIsScenesOrCamera =
+			(Actor->GetActorLabel() == TEXT("Scenes") && !Actor->IsA<AStaticMeshActor>())
+			|| (Actor->GetAttachParentActor() != nullptr && Actor->GetAttachParentActor()->GetActorLabel() == TEXT("Scenes"));
+		if (Actor == ReloadedRoot || bIsScenesOrCamera)
 		{
-			TestFalse(TEXT("Reloaded root actor is visible in editor"), Actor->IsHiddenEd());
-			TestFalse(TEXT("Reloaded root actor is visible in game"), Actor->IsHidden());
+			TestFalse(TEXT("Reloaded root or camera actor is visible in editor"), Actor->IsHiddenEd());
+			TestFalse(TEXT("Reloaded root or camera actor is visible in game"), Actor->IsHidden());
 			continue;
 		}
 

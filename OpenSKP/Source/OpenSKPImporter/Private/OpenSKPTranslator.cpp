@@ -8,6 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "InterchangeCameraNode.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResult.h"
@@ -402,6 +403,95 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 	};
 
 	EmitSceneNode(Plan.root_node, FString(), true);
+
+	// 5. Emit saved SketchUp scenes as cameras grouped under a "Scenes" actor (SPEC section 14, #13).
+	// Cameras are created only by the level pipeline (Import Into Level), never on Content Browser imports (D-19).
+	if (!Plan.cameras.empty())
+	{
+		const FString RootSceneUid = TEXT("\\Scene\\root");
+		const FString ScenesPlacementUid = TEXT("root/scenes");
+		const FString ScenesSceneUid = TEXT("\\Scene\\root/scenes");
+
+		UInterchangeSceneNode* ScenesNode = NewObject<UInterchangeSceneNode>(&BaseNodeContainer);
+		ScenesNode->InitializeNode(ScenesSceneUid, TEXT("Scenes"), EInterchangeNodeContainerType::TranslatedScene);
+		ScenesNode->SetDisplayLabel(TEXT("Scenes"));
+		BaseNodeContainer.AddNode(ScenesNode);
+		BaseNodeContainer.SetNodeParentUid(ScenesSceneUid, RootSceneUid);
+		ScenesNode->SetCustomLocalTransform(&BaseNodeContainer, FTransform::Identity);
+		ScenesNode->SetCustomActorVisibility(true);
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			ScenesNode,
+			SketchUpNameAttributeKey,
+			TEXT("Scenes"),
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+			ScenesNode,
+			PlacementUidAttributeKey,
+			ScenesPlacementUid,
+			FString());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Boolean(
+			ScenesNode,
+			IsCameraNodeAttributeKey,
+			true,
+			FString());
+
+		for (const openskp_unreal::PlannedCamera& Cam : Plan.cameras)
+		{
+			const FString CamUid = Utf8ToFString(Cam.uid);
+			const FString CamLabel = Utf8ToFString(Cam.name);
+			const FString CamAssetUid = FString::Printf(TEXT("\\Camera\\%s"), *CamUid);
+
+			UInterchangeStandardCameraNode* CamAssetNode =
+				NewObject<UInterchangeStandardCameraNode>(&BaseNodeContainer);
+			CamAssetNode->InitializeNode(
+				CamAssetUid,
+				CamLabel,
+				EInterchangeNodeContainerType::TranslatedAsset);
+			CamAssetNode->SetCustomProjectionMode(
+				Cam.parallel
+					? EInterchangeCameraProjectionType::Orthographic
+					: EInterchangeCameraProjectionType::Perspective);
+			CamAssetNode->SetCustomAspectRatio(static_cast<float>(Cam.aspect_ratio));
+			if (Cam.parallel)
+			{
+				CamAssetNode->SetCustomWidth(static_cast<float>(Cam.ortho_width_16_9_cm));
+			}
+			else
+			{
+				CamAssetNode->SetCustomFieldOfView(static_cast<float>(Cam.fov_horizontal_16_9_deg));
+			}
+			BaseNodeContainer.AddNode(CamAssetNode);
+
+			const FString CamPlacementUid = FString::Printf(TEXT("root/scenes/%s"), *CamUid);
+			const FString CamSceneUid = FString::Printf(TEXT("\\Scene\\%s"), *CamPlacementUid);
+			UInterchangeSceneNode* CamSceneNode = NewObject<UInterchangeSceneNode>(&BaseNodeContainer);
+			CamSceneNode->InitializeNode(
+				CamSceneUid,
+				CamLabel,
+				EInterchangeNodeContainerType::TranslatedScene);
+			CamSceneNode->SetDisplayLabel(CamLabel);
+			BaseNodeContainer.AddNode(CamSceneNode);
+			BaseNodeContainer.SetNodeParentUid(CamSceneUid, ScenesSceneUid);
+			CamSceneNode->SetCustomLocalTransform(&BaseNodeContainer, Matrix16ToFTransform(Cam.world_matrix_ue));
+			CamSceneNode->SetCustomAssetInstanceUid(CamAssetUid);
+			CamSceneNode->SetCustomActorVisibility(true);
+			UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+				CamSceneNode,
+				SketchUpNameAttributeKey,
+				CamLabel,
+				FString());
+			UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+				CamSceneNode,
+				PlacementUidAttributeKey,
+				CamPlacementUid,
+				FString());
+			UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_Boolean(
+				CamSceneNode,
+				IsCameraNodeAttributeKey,
+				true,
+				FString());
+		}
+	}
 
 	return true;
 }

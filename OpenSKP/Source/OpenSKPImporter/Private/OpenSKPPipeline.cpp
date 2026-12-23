@@ -2,6 +2,8 @@
 
 #include "OpenSKPPipeline.h"
 
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
@@ -13,6 +15,7 @@
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeAssetUserData.h"
+#include "InterchangeCameraFactoryNode.h"
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
@@ -1010,6 +1013,9 @@ void UOpenSKPLevelPipeline::ApplyFixedLevelReimportSettings()
 	bDeleteMissingAssets = false;
 	bForceReimportDeletedActors = false;
 	bForceReimportDeletedAssets = false;
+	// Keep standard ACameraActor for both perspective (horizontal 16:9 FOV) and
+	// orthographic scenes instead of converting perspective scenes to ACineCameraActor.
+	bUsePhysicalInsteadOfStandardPerspectiveCamera = false;
 }
 
 void UOpenSKPLevelPipeline::ResetPendingReconcileState()
@@ -1055,8 +1061,9 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 	// Ensure all OpenSKP user-defined attributes from translated UInterchangeSceneNode instances
 	// are present on their UInterchangeActorFactoryNode counterparts, and map scene UID -> factory node.
 	TMap<FString, UInterchangeActorFactoryNode*> FactoryNodeByTranslatedSceneUid;
+	const bool bShouldImportCameras = bImportCameras;
 	InBaseNodeContainer->IterateNodesOfType<UInterchangeActorFactoryNode>(
-		[InBaseNodeContainer, &FactoryNodeByTranslatedSceneUid](
+		[InBaseNodeContainer, &FactoryNodeByTranslatedSceneUid, bShouldImportCameras](
 			const FString& NodeUid,
 			UInterchangeActorFactoryNode* ActorFactoryNode)
 		{
@@ -1102,6 +1109,19 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 						TranslatedNode,
 						ActorFactoryNode,
 						/*bAddSourceNodeName=*/false);
+				}
+
+				if (!bShouldImportCameras)
+				{
+					bool bIsCamNode = false;
+					if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+						TranslatedNode,
+						UOpenSKPTranslator::IsCameraNodeAttributeKey,
+						bIsCamNode,
+						PayloadKey) && bIsCamNode)
+					{
+						ActorFactoryNode->SetEnabled(false);
+					}
 				}
 			}
 		});
@@ -1164,11 +1184,23 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 			return;
 		}
 
+		FString PayloadKey;
+		bool bIsCamGroupOrNode = false;
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_Boolean(
+			SceneNode,
+			UOpenSKPTranslator::IsCameraNodeAttributeKey,
+			bIsCamGroupOrNode,
+			PayloadKey);
+		if (bIsCamGroupOrNode && !bImportCameras)
+		{
+			return;
+		}
+
 		FReconcileNodeSpec Spec;
 		Spec.ActorFactoryNodeUid = ActorFactoryNode->GetUniqueID();
 		Spec.ParentPlacementUid = ParentPlacementUid;
+		Spec.bIsCameraGroupOrNode = bIsCamGroupOrNode;
 
-		FString PayloadKey;
 		if (!UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
 			SceneNode,
 			UOpenSKPTranslator::PlacementUidAttributeKey,
@@ -1235,6 +1267,19 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 			{
 				Spec.bHasMesh = true;
 			}
+		}
+		else if (const UInterchangeStandardCameraFactoryNode* CameraFactoryNode =
+			Cast<UInterchangeStandardCameraFactoryNode>(ActorFactoryNode))
+		{
+			Spec.bIsCamera = true;
+			TEnumAsByte<ECameraProjectionMode::Type> ProjMode = ECameraProjectionMode::Perspective;
+			if (CameraFactoryNode->GetCustomProjectionMode(ProjMode))
+			{
+				Spec.bCameraOrthographic = (ProjMode == ECameraProjectionMode::Orthographic);
+			}
+			CameraFactoryNode->GetCustomFieldOfView(Spec.CameraFieldOfView);
+			CameraFactoryNode->GetCustomWidth(Spec.CameraOrthoWidth);
+			CameraFactoryNode->GetCustomAspectRatio(Spec.CameraAspectRatio);
 		}
 
 		PendingReconcileNodes.Add(Spec);
@@ -1616,7 +1661,9 @@ void UOpenSKPLevelPipeline::RunDeferredLevelReconciliation(
 				}
 			}
 
-			UClass* DesiredActorClass = Spec.bHasMesh ? AStaticMeshActor::StaticClass() : AActor::StaticClass();
+			UClass* DesiredActorClass = Spec.bHasMesh
+				? AStaticMeshActor::StaticClass()
+				: (Spec.bIsCamera ? ACameraActor::StaticClass() : AActor::StaticClass());
 			AActor* ExistingActor = ExistingByPlacementUid.FindRef(Spec.PlacementUid);
 			AActor* TargetActor = nullptr;
 			bool bReusedExisting = false;
@@ -1684,6 +1731,27 @@ void UOpenSKPLevelPipeline::RunDeferredLevelReconciliation(
 					}
 				}
 			}
+			else if (ACameraActor* CameraActor = Cast<ACameraActor>(TargetActor))
+			{
+				if (UCameraComponent* CamComp = CameraActor->GetCameraComponent())
+				{
+					CamComp->Modify();
+					CamComp->SetProjectionMode(
+						Spec.bCameraOrthographic
+							? ECameraProjectionMode::Orthographic
+							: ECameraProjectionMode::Perspective);
+					CamComp->SetAspectRatio(Spec.CameraAspectRatio);
+					if (Spec.bCameraOrthographic)
+					{
+						CamComp->bAutoCalculateOrthoPlanes = true;
+						CamComp->SetOrthoWidth(Spec.CameraOrthoWidth);
+					}
+					else
+					{
+						CamComp->SetFieldOfView(Spec.CameraFieldOfView);
+					}
+				}
+			}
 
 			// Attach under parent and apply the SketchUp local transform (resetting user-moved actors).
 			AActor* ParentActor = !Spec.ParentPlacementUid.IsEmpty()
@@ -1737,12 +1805,12 @@ void UOpenSKPLevelPipeline::RunDeferredLevelReconciliation(
 				Spec.SketchUpDefinition,
 				Spec.bNameIsGenerated,
 				Spec.SketchUpTag,
-				/*bHasTagAttr=*/!bIsRoot,
+				/*bHasTagAttr=*/!bIsRoot && !Spec.bIsCameraGroupOrNode,
 				Spec.bHidden,
 				Spec.bTagHidden,
 				Spec.bAncestorHidden,
 				Spec.bEffectiveVisible,
-				/*bHasVisibilityAttrs=*/true);
+				/*bHasVisibilityAttrs=*/!Spec.bIsCameraGroupOrNode);
 
 			ReconciledByUid.Add(Spec.PlacementUid, TargetActor);
 			ReconciledActorSet.Add(TargetActor);
