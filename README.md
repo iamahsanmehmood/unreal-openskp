@@ -4,6 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/iamahsanmehmood/unreal-openskp?label=release)](https://github.com/iamahsanmehmood/unreal-openskp/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/iamahsanmehmood/unreal-openskp/total?label=downloads)](https://github.com/iamahsanmehmood/unreal-openskp/releases)
+[![Views](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fiamahsanmehmood%2Fopenskp%2Fbadges%2Fviews-unreal-openskp.json)](https://github.com/iamahsanmehmood/openskp/blob/badges/views-history.json)
 [![Checks](https://github.com/iamahsanmehmood/unreal-openskp/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/iamahsanmehmood/unreal-openskp/actions/workflows/checks.yml)
 ![Unreal Engine 5.8 / 5.9](https://img.shields.io/badge/Unreal%20Engine-5.8%20%7C%205.9-313131?logo=unrealengine)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
