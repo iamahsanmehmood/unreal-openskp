@@ -253,10 +253,21 @@ namespace
 			Test.TestNotNull(*(PathLabel + TEXT(" empty AActor has RootComponent")), ActualActor->GetRootComponent());
 		}
 
-		// 4. Child actors recursively matched under their parent:
+		// 4. Child actors recursively matched under their parent (excluding the root-level
+		// "Scenes" camera container actor, which holds SketchUp scene cameras separately from the model):
 		const TArray<AActor*>* FoundChildren = ChildrenByParent.Find(ActualActor);
-		const TArray<AActor*> EmptyActors;
-		const TArray<AActor*>& ActualChildren = FoundChildren ? *FoundChildren : EmptyActors;
+		TArray<AActor*> ActualChildren;
+		if (FoundChildren)
+		{
+			for (AActor* Kid : *FoundChildren)
+			{
+				if (bIsRoot && Kid && Kid->GetActorLabel() == TEXT("Scenes") && !Kid->IsA<AStaticMeshActor>())
+				{
+					continue;
+				}
+				ActualChildren.Add(Kid);
+			}
+		}
 
 		const TArray<TSharedPtr<FJsonValue>>* ExpectedChildrenPtr = nullptr;
 		const int32 ExpectedChildCount =
@@ -401,7 +412,6 @@ namespace
 		}
 		const bool bRootHasLooseMesh = (*HierarchyObjPtr)->HasTypedField<EJson::String>(TEXT("mesh"));
 		const int32 ExpectedTotalMeshActors = ExpectedNodesWithMesh + (bRootHasLooseMesh ? 1 : 0);
-		const int32 ExpectedTotalActors = ExpectedNonRootNodes + 1;
 
 		const FTCHARToUTF8 Utf8SkpPath(*SkpPath);
 		const openskp_unreal::LoadedImportPlan LoadedPlan =
@@ -413,6 +423,10 @@ namespace
 			return;
 		}
 		const openskp_unreal::ImportPlan& Plan = *LoadedPlan.plan();
+		const int32 ExpectedCameraActors = Plan.cameras.empty()
+			? 0
+			: (1 + static_cast<int32>(Plan.cameras.size()));
+		const int32 ExpectedTotalActors = ExpectedNonRootNodes + 1 + ExpectedCameraActors;
 
 		const TSet<AActor*> PreExistingActors = SnapshotWorldActors(TargetWorld);
 
@@ -1554,7 +1568,8 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("skewed.skp ImportScene succeeded"), bImported);
 
 	const TArray<AActor*> SpawnedActors = CollectNewlySpawnedActors(EditorWorld, BeforeActors);
-	TestEqual(TEXT("skewed.skp spawned 11 actors (1 root + 10 nodes)"), SpawnedActors.Num(), 11);
+	// 1 root + 10 model nodes + 1 Scenes container + 2 cameras (Front, Top) = 14 actors.
+	TestEqual(TEXT("skewed.skp spawned 14 actors (1 root + 10 nodes + Scenes + 2 cameras)"), SpawnedActors.Num(), 14);
 
 	TMap<FString, AActor*> ActorsByLabel;
 	int32 MeshActorCount = 0;
@@ -1726,7 +1741,7 @@ bool FOpenSKPHierarchySkewedPartsTest::RunTest(const FString& Parameters)
 			TEXT("skewed.skp second ImportScene into same level succeeded"),
 			UInterchangeManager::GetInterchangeManager().ImportScene(BaseContentPath, ScopedSource2.GetSourceData(), Params2));
 		const TArray<AActor*> AfterReimportActors = CollectNewlySpawnedActors(EditorWorld, BeforeActors);
-		TestEqual(TEXT("skewed.skp reimport keeps 11 actors (no duplicates)"), AfterReimportActors.Num(), 11);
+		TestEqual(TEXT("skewed.skp reimport keeps 14 actors (no duplicates)"), AfterReimportActors.Num(), 14);
 		const int32 StaticMeshAssetCountPass2 = CountStaticMeshesUnderPath(BaseContentPath);
 		TestEqual(
 			TEXT("skewed.skp reimport keeps exact same Static Mesh asset count (4, no duplicates)"),

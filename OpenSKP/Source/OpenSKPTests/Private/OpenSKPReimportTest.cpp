@@ -364,8 +364,13 @@ bool FOpenSKPReimportTranslatorUidsDeterministicTest::RunTest(const FString& Par
 			NodesB.Add(NodeUid, Node);
 		});
 
+		const int32 ExpectedCameraNodes = Plan.cameras.empty()
+			? 0
+			: (1 + 2 * static_cast<int32>(Plan.cameras.size())); // Scenes node + camera asset & scene node per camera
 		const int32 ExpectedTotalNodes =
-			static_cast<int32>(Plan.textures.size() + Plan.materials.size() + Plan.meshes.size()) + ExpectedSceneUids.Num();
+			static_cast<int32>(Plan.textures.size() + Plan.materials.size() + Plan.meshes.size())
+			+ ExpectedSceneUids.Num()
+			+ ExpectedCameraNodes;
 		TestEqual(FString::Printf(TEXT("[%s] Run A total node count"), *Stem), NodesA.Num(), ExpectedTotalNodes);
 		TestEqual(FString::Printf(TEXT("[%s] Run B total node count"), *Stem), NodesB.Num(), ExpectedTotalNodes);
 

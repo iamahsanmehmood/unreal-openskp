@@ -98,6 +98,15 @@ Importing `garden_studio.skp` into `/Game/Imports` organises its assets under on
   - **Hidden component or group instance:** Click the eye icon in the **Outliner** (and clear `Hidden in Editor` / `bHiddenEd` in **Details** if saving the level) to show it in the editor, and clear **Actor Hidden In Game** in **Details** to show it in game.
 - Hidden individual faces inside a mesh are omitted (OpenSKP's default). Tags with zero placed actors on them are not added to the Layers panel in `0.2`.
 
+### Scenes as cameras
+
+- **Saved SketchUp scenes become Unreal cameras:** When using **File → Import Into Level…**, every SketchUp scene tab that saves a camera arrives as a standard Unreal **Camera Actor** (`ACameraActor`) labelled with the scene's name, grouped under a `Scenes` actor attached to the model root so cameras stay separate from your geometry.
+- **Perspective and parallel views:** Perspective scenes convert SketchUp's vertical field of view to Unreal's 16:9 horizontal field of view; parallel scenes (such as top-down plans) import as true **Orthographic** cameras with the matching visible height.
+- **Import toggle:** The **Import Cameras** option in the Interchange import dialog (`OpenSKP Level Pipeline`, on by default) lets you skip importing cameras whenever you only want the model.
+- **Content Browser imports:** Importing in the Content Browser creates mesh, material, and texture assets only — no cameras are created (matching D-19).
+- **Reimport:** Reimporting the `.skp` file into the same level updates the imported cameras in place without creating duplicates.
+- **Current limit:** Tags that an individual SketchUp scene hides (such as `Inside` hiding `Roof` in `garden_studio.skp`) are not toggled automatically by Unreal camera actors; toggle the corresponding Layer in **Window → Layers** if you want to match that view.
+
 ### Importing again (reimport)
 
 - **Assets:** Importing the same `.skp` file again into the same Content Browser folder — or right-clicking an imported Static Mesh, Material Instance, or Texture and choosing **Reimport** — updates existing meshes, materials, and textures in place without creating duplicate copies.
@@ -144,8 +153,7 @@ ctest --test-dir core-tests/build --output-on-failure
   - Renaming a component definition in an older SketchUp file makes its parts count as removed plus new.
   - Moving a part into another group or component counts as removed plus new.
   - **Undo** (`Ctrl+Z`) reverts the level actor changes, not the updated `.uasset` assets in the Content Browser.
-- **SketchUp features not imported in `0.2`:**
-  - Saved SketchUp scenes/pages as Unreal cameras (planned for a later version, including orthographic cameras)
+- **SketchUp features not imported yet:**
   - Standalone loose edges, construction lines, and curves that do not bound a face
   - Text labels, dimensions, and section planes
   - SketchUp attribute dictionaries / Dynamic Component metadata

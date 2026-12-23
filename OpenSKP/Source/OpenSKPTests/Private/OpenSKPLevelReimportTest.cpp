@@ -440,13 +440,13 @@ bool FOpenSKPReimportGardenStudioLevelTwiceTest::RunTest(const FString& Paramete
 		const TArray<AActor*> ActorsAfterFirst = CollectImportedActorsForSceneKey(EditorWorld, SceneKey);
 		const TMap<FString, AActor*> MapAfterFirst = MapActorsByPlacementUid(ActorsAfterFirst);
 		TestEqual(
-			FString::Printf(TEXT("[%s] ImportScene #1 actor count == 100 (1 root + 99 placed)"), Variant.ModelStem),
+			FString::Printf(TEXT("[%s] ImportScene #1 actor count == 105 (1 root + 99 placed + Scenes + 4 cameras)"), Variant.ModelStem),
 			ActorsAfterFirst.Num(),
-			100);
+			105);
 		TestEqual(
-			FString::Printf(TEXT("[%s] ImportScene #1 unique placement UIDs == 100"), Variant.ModelStem),
+			FString::Printf(TEXT("[%s] ImportScene #1 unique placement UIDs == 105"), Variant.ModelStem),
 			MapAfterFirst.Num(),
-			100);
+			105);
 		VerifyWorldBoundsAgainstExpectedJson(*this, ActorsAfterFirst, ExpectedRoot, Variant.ModelStem);
 
 		// 2. Second File -> Import Into Level... into the SAME level (must keep 99 placed parts, not 198!):
@@ -470,9 +470,9 @@ bool FOpenSKPReimportGardenStudioLevelTwiceTest::RunTest(const FString& Paramete
 		const TArray<AActor*> ActorsAfterSecond = CollectImportedActorsForSceneKey(EditorWorld, SceneKey);
 		const TMap<FString, AActor*> MapAfterSecond = MapActorsByPlacementUid(ActorsAfterSecond);
 		TestEqual(
-			FString::Printf(TEXT("[%s] ImportScene #2 keeps 100 actors (99 placed, not 198)"), Variant.ModelStem),
+			FString::Printf(TEXT("[%s] ImportScene #2 keeps 105 actors (99 placed + Scenes + 4 cameras, no duplicates)"), Variant.ModelStem),
 			ActorsAfterSecond.Num(),
-			100);
+			105);
 		for (const TPair<FString, AActor*>& Pair : MapAfterFirst)
 		{
 			TestTrue(
@@ -504,9 +504,9 @@ bool FOpenSKPReimportGardenStudioLevelTwiceTest::RunTest(const FString& Paramete
 			const TArray<AActor*> ActorsAfterThird = CollectImportedActorsForSceneKey(EditorWorld, SceneKey);
 			const TMap<FString, AActor*> MapAfterThird = MapActorsByPlacementUid(ActorsAfterThird);
 			TestEqual(
-				FString::Printf(TEXT("[%s] SceneImport Reimport keeps 100 actors"), Variant.ModelStem),
+				FString::Printf(TEXT("[%s] SceneImport Reimport keeps 105 actors"), Variant.ModelStem),
 				ActorsAfterThird.Num(),
-				100);
+				105);
 			for (const TPair<FString, AActor*>& Pair : MapAfterFirst)
 			{
 				TestTrue(
@@ -687,7 +687,7 @@ bool FOpenSKPReimportLevelUpdates2021AndClassicTest::RunTest(const FString& Para
 		}
 
 		const TArray<AActor*> BeforeActors = CollectImportedActorsForSceneKey(EditorWorld, SceneKey);
-		TestEqual(FString::Printf(TEXT("[%s] before actor count == 6 (1 root + 5 parts)"), Case.CaseName), BeforeActors.Num(), 6);
+		TestEqual(FString::Printf(TEXT("[%s] before actor count == 9 (1 root + 5 parts + Scenes + 2 cameras)"), Case.CaseName), BeforeActors.Num(), 9);
 		VerifyWorldBoundsAgainstExpectedJson(*this, BeforeActors, BeforeJson, Case.CaseName);
 
 		AActor* RootActor = FindRootActorInList(BeforeActors);
@@ -813,9 +813,9 @@ bool FOpenSKPReimportLevelUpdates2021AndClassicTest::RunTest(const FString& Para
 		// 4. Verify EVERY row of SketchUp Table (SPEC section 10):
 		const TArray<AActor*> AfterActors = CollectImportedActorsForSceneKey(EditorWorld, SceneKey);
 		TestEqual(
-			FString::Printf(TEXT("[%s] after actor count == 6 (1 root + 5 parts, no duplicates)"), Case.CaseName),
+			FString::Printf(TEXT("[%s] after actor count == 9 (1 root + 5 parts + Scenes + 2 cameras, no duplicates)"), Case.CaseName),
 			AfterActors.Num(),
-			6);
+			9);
 		VerifyWorldBoundsAgainstExpectedJson(*this, AfterActors, AfterJson, Case.CaseName);
 
 		// 4a. Root actor reused in place:
@@ -1008,7 +1008,7 @@ bool FOpenSKPReimportTagsAndVisibilityTest::RunTest(const FString& Parameters)
 	}
 
 	const TArray<AActor*> InitialActors = CollectImportedActorsForSceneKey(EditorWorld, SceneKey);
-	TestEqual(TEXT("Initial hidden_tags actor count == 11"), InitialActors.Num(), 11);
+	TestEqual(TEXT("Initial hidden_tags actor count == 14 (1 root + 10 parts + Scenes + 2 cameras)"), InitialActors.Num(), 14);
 
 	AActor* VisibleCrate = FindActorByLabelInList(InitialActors, TEXT("Visible crate"));
 	AActor* HiddenCrate = FindActorByLabelInList(InitialActors, TEXT("Hidden crate"));
@@ -1071,7 +1071,7 @@ bool FOpenSKPReimportTagsAndVisibilityTest::RunTest(const FString& Parameters)
 	}
 
 	const TArray<AActor*> AfterActors = CollectImportedActorsForSceneKey(EditorWorld, SceneKey);
-	TestEqual(TEXT("Reimport hidden_tags keeps 11 actors"), AfterActors.Num(), 11);
+	TestEqual(TEXT("Reimport hidden_tags keeps 14 actors"), AfterActors.Num(), 14);
 
 	// Verify tag change, user layer preservation, and hidden->shown:
 	TestTrue(TEXT("'Visible crate' moved to SketchUp tag 'Furniture'"), VisibleCrate->Layers.Contains(FName(TEXT("Furniture"))));
@@ -1180,7 +1180,7 @@ bool FOpenSKPReimportSaveReloadAndSingleUndoTest::RunTest(const FString& Paramet
 	}
 
 	const TArray<AActor*> InitialActors = CollectImportedActorsForSceneKey(ImportWorld, SceneKey);
-	TestEqual(TEXT("Pre-save actor count == 6"), InitialActors.Num(), 6);
+	TestEqual(TEXT("Pre-save actor count == 9 (1 root + 5 parts + Scenes + 2 cameras)"), InitialActors.Num(), 9);
 
 	AActor* PreSaveBase = FindActorByLabelInList(InitialActors, TEXT("Base"));
 	AActor* PreSaveMoving = FindActorByLabelInList(InitialActors, TEXT("Moving box"));
@@ -1234,7 +1234,7 @@ bool FOpenSKPReimportSaveReloadAndSingleUndoTest::RunTest(const FString& Paramet
 	}
 
 	const TArray<AActor*> ReloadedBefore = CollectImportedActorsForSceneKey(ReloadedWorld, SceneKey);
-	TestEqual(TEXT("Reloaded level has all 6 imported actors before reimport"), ReloadedBefore.Num(), 6);
+	TestEqual(TEXT("Reloaded level has all 9 imported actors before reimport"), ReloadedBefore.Num(), 9);
 	AActor* ReloadedBase = FindActorByLabelInList(ReloadedBefore, TEXT("Base"));
 	AActor* ReloadedMoving = FindActorByLabelInList(ReloadedBefore, TEXT("Moving box"));
 	AActor* ReloadedOldName = FindActorByLabelInList(ReloadedBefore, TEXT("Old name"));
@@ -1280,7 +1280,7 @@ bool FOpenSKPReimportSaveReloadAndSingleUndoTest::RunTest(const FString& Paramet
 
 	// Verify updates took effect in place on the reloaded level:
 	const TArray<AActor*> ReloadedAfter = CollectImportedActorsForSceneKey(ReloadedWorld, SceneKey);
-	TestEqual(TEXT("Reloaded level has 6 imported actors after reimport"), ReloadedAfter.Num(), 6);
+	TestEqual(TEXT("Reloaded level has 9 imported actors after reimport"), ReloadedAfter.Num(), 9);
 	TestTrue(TEXT("Reloaded 'Base' reused same AActor*"), FindActorByLabelInList(ReloadedAfter, TEXT("Base")) == ReloadedBase);
 	TestTrue(
 		TEXT("Reloaded 'Base' snapped back to file location"),
@@ -1318,7 +1318,7 @@ bool FOpenSKPReimportSaveReloadAndSingleUndoTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("Single GEditor->UndoTransaction() succeeded"), GEditor->UndoTransaction(/*bCanRedo=*/true));
 
 	const TArray<AActor*> AfterSingleUndo = CollectImportedActorsForSceneKey(ReloadedWorld, SceneKey);
-	TestEqual(TEXT("After ONE Undo, imported actor count is 6"), AfterSingleUndo.Num(), 6);
+	TestEqual(TEXT("After ONE Undo, imported actor count is 9"), AfterSingleUndo.Num(), 9);
 	TestNotNull(TEXT("After ONE Undo, deleted 'To remove' is restored"), FindActorByLabelInList(AfterSingleUndo, TEXT("To remove")));
 	TestNull(TEXT("After ONE Undo, newly spawned 'Added post' is removed"), FindActorByLabelInList(AfterSingleUndo, TEXT("Added post")));
 	TestTrue(

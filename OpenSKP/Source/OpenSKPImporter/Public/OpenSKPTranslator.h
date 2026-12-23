@@ -46,6 +46,7 @@ public:
 	static constexpr const TCHAR* EffectiveVisibleAttributeKey = TEXT("OpenSKP.EffectiveVisible");
 	static constexpr const TCHAR* PlacementUidAttributeKey = TEXT("OpenSKP.PlacementUid");
 	static constexpr const TCHAR* SceneImportKeyAttributeKey = TEXT("OpenSKP.SceneImportKey");
+	static constexpr const TCHAR* IsCameraNodeAttributeKey = TEXT("OpenSKP.IsCameraNode");
 
 	static void PopulateMeshDescriptionFromPlannedMesh(
 		const openskp_unreal::PlannedMesh& MeshPlan,

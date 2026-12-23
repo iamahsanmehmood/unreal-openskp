@@ -124,12 +124,37 @@ struct PlannedTag {
     std::size_t node_count = 0;
 };
 
+struct PlannedCamera {
+    std::string uid;
+    std::string name;
+    Vec3d eye_cm{};
+    Vec3d target_cm{};
+    Vec3d forward{};
+    Vec3d right{};
+    Vec3d up{};
+    // Row-vector 4x4 camera-to-world matrix in Unreal space (cm, Z up, left-handed):
+    // row 0 = forward (+X), row 1 = right (+Y), row 2 = true up (+Z), row 3 = (eye_cm, 1).
+    std::array<double, 16> world_matrix_ue{
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    };
+    bool parallel = false;
+    double aspect_ratio = 16.0 / 9.0;
+    double fov_vertical_deg = 35.0;
+    double fov_horizontal_16_9_deg = 58.544;
+    double ortho_height_cm = 0.0;
+    double ortho_width_16_9_cm = 0.0;
+};
+
 struct ImportPlan {
     std::string model_name;
     std::vector<PlannedMaterial> materials;
     std::vector<PlannedTexture> textures;
     std::vector<PlannedMesh> meshes;
     std::vector<PlannedTag> tags;
+    std::vector<PlannedCamera> cameras;
     PlannedNode root_node;
 
     std::size_t total_sections = 0;

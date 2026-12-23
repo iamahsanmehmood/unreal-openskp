@@ -352,6 +352,30 @@ What building the library inside Unreal needs, all in `OpenSKPCore.Build.cs` or 
 - `OPENSKP_STATIC_DEFINE`, and the two export headers that the library's CMake would generate (`openskp/export.hpp`, `miniz_export.h`), kept under `OpenSKPCore/Private/ThirdPartyGenerated/`;
 - the library's glTF and Fragments exporters (`glb.cpp`, `instanced_glb.cpp`, `fragments_export.cpp`) and `wasm_api.cpp` left out, which removes TinyGLTF, nlohmann/json and FlatBuffers.
 
-## 14. After 0.1
+## 14. Scenes as cameras
 
-In rough order: placed actors updated on reimport, scenes as cameras (Interchange camera nodes support orthographic views, so `Plan` can be a true orthographic camera), attribute data as metadata, instanced components for many copies, loose edges, export to `.skp`, import while the game runs, macOS, Fab.
+**Decided (#13).** Saved SketchUp scenes (`InstancedScene::pages`, the tabs above the model) arrive on **File → Import Into Level…** as Unreal `ACameraActor`s so users can look through prepared SketchUp views straight away.
+
+| In SketchUp | In Unreal |
+| --- | --- |
+| A scene that saves its camera (`use_camera` not false, with `eye`, `target`, `up`) | A standard `ACameraActor` labelled with the scene's SketchUp name |
+| Camera `eye`, `target` and `up` (stored in SketchUp inches, Z up) | Converted as in section 4: `(x, −y, z) × 2.54` cm, orthonormal left-handed camera frame (`+X` forward, `+Y` right = `up × forward`, `+Z` up = `forward × right`) |
+| Field of view (perspective) | SketchUp stores the vertical angle; `OpenSKPCore` converts it to Unreal's 16:9 horizontal angle: `2 · atan(tan(vfov / 2) · 16 / 9)` |
+| Parallel projection (`parallel` true, e.g. `Plan`) | An orthographic `ACameraActor` with `OrthoWidth = ortho_height_cm × 16 / 9` (same visible height in 16:9) |
+| A scene that does not save its camera (`use_camera == false` or missing camera vectors) | No camera |
+| All cameras of a file | Grouped under one empty actor labelled `Scenes` attached under the model root actor, with no SketchUp tag Layers |
+
+- **Import Into Level only (D-19):** Content Browser imports create no cameras and no `Scenes` actor.
+- **Import dialog toggle:** `UOpenSKPLevelPipeline` exposes **Import Cameras** (`bImportCameras`, on by default) so users can leave cameras out when desired.
+- **Reimport:** `Scenes` and every camera carry deterministic placement UIDs (`root/scenes` and `root/scenes/c_<SanitizedName>_<ord>`) so reimporting updates cameras in place without duplicates.
+- **Model bounds:** Model bounding-box checks measure placed mesh vertices only and never include camera positions.
+- **Out of scope for #13:** Scene-level hidden tags (e.g. `Inside` hiding `Roof` and `Annotations`), styles, shadows, fog, section planes, and camera sequences.
+
+**Check.**
+1. Level 1 (`scenes_as_cameras`): every model's `cameras` matches `views` in `tests/expected/*.json` (positions within `0.1 cm`, forward/up angles within `0.1°`, perspective/orthographic mode, 16:9 horizontal FOV and ortho height), plus synthetic checks that scenes without `use_camera` emit no camera.
+2. Level 2 (`OpenSKP.Cameras.*`): verifies `garden_studio.skp` creates `Scenes` + 4 cameras (`Garden`, `Deck`, `Inside`, `Plan`) on Import Into Level, `0` actors on Content Browser import, exact transforms/projections/FOV/OrthoWidth, model bounds excluding cameras, in-place reimport without duplicates, and `bImportCameras = false` skipping `Scenes` and all cameras.
+3. Level 3: pictures rendered through all 4 imported cameras of `garden_studio.skp` compared next to `tests/reference/`.
+
+## 15. After 0.1
+
+In rough order: attribute data as metadata, instanced components for many copies, loose edges, export to `.skp`, import while the game runs, macOS, Fab.

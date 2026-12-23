@@ -2524,6 +2524,199 @@ void TestSkewedParts(const std::filesystem::path& repo_root, TestContext& ctx) {
     }
 }
 
+void TestScenesAsCameras(const std::filesystem::path& repo_root, TestContext& ctx) {
+    constexpr double kPi = 3.14159265358979323846;
+    auto angle_deg_between = [&](const Vec3d& a, const Vec3d& b) {
+        const double la = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+        const double lb = std::sqrt(b.x * b.x + b.y * b.y + b.z * b.z);
+        if (la <= 1e-12 || lb <= 1e-12) {
+            return 180.0;
+        }
+        double c = (a.x * b.x + a.y * b.y + a.z * b.z) / (la * lb);
+        if (c > 1.0) c = 1.0;
+        if (c < -1.0) c = -1.0;
+        return std::acos(c) * (180.0 / kPi);
+    };
+
+    // 1. Check all 15 test models against expected["views"]:
+    // positions within 0.1 cm, angles within 0.1 deg, perspective/ortho mode, FOV / ortho height.
+    const std::vector<std::string> all_models = {
+        "attributes",
+        "far_origin",
+        "garden_studio",
+        "garden_studio_su2017",
+        "garden_studio_su2025",
+        "hidden_tags",
+        "mirrored_scaled",
+        "nested_levels",
+        "reimport_before_2021",
+        "reimport_after_2021",
+        "reimport_before_classic",
+        "reimport_after_classic",
+        "skewed",
+        "two_sided",
+        "unpainted",
+    };
+
+    for (const std::string& stem : all_models) {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / (stem + ".json");
+        json expected;
+        if (!LoadExpectedJson(json_path, expected, ctx)) {
+            continue;
+        }
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "[" + stem + "] loaded for scenes_as_cameras");
+        if (!loaded.ok() || loaded.plan() == nullptr) {
+            continue;
+        }
+        const ImportPlan& plan = *loaded.plan();
+        const json& exp_views = expected.at("views");
+        ctx.CheckEq(plan.cameras.size(), exp_views.size(), "[" + stem + "] camera count matches expected views");
+
+        std::set<std::string> seen_uids;
+        for (std::size_t i = 0; i < std::min(plan.cameras.size(), exp_views.size()); ++i) {
+            const PlannedCamera& cam = plan.cameras[i];
+            const json& ev = exp_views[i];
+            const std::string pfx = "[" + stem + "/" + cam.name + "] ";
+
+            ctx.CheckEq(cam.name, ev.at("name").get<std::string>(), pfx + "scene name");
+            ctx.Check(seen_uids.insert(AsciiLower(cam.uid)).second, pfx + "unique camera uid: " + cam.uid);
+
+            const Vec3d exp_eye{
+                ev.at("eye_unreal_cm")[0].get<double>(),
+                ev.at("eye_unreal_cm")[1].get<double>(),
+                ev.at("eye_unreal_cm")[2].get<double>(),
+            };
+            const Vec3d exp_target{
+                ev.at("target_unreal_cm")[0].get<double>(),
+                ev.at("target_unreal_cm")[1].get<double>(),
+                ev.at("target_unreal_cm")[2].get<double>(),
+            };
+            const Vec3d exp_up{
+                ev.at("up")[0].get<double>(),
+                ev.at("up")[1].get<double>(),
+                ev.at("up")[2].get<double>(),
+            };
+
+            const double eye_dist = std::sqrt(
+                (cam.eye_cm.x - exp_eye.x) * (cam.eye_cm.x - exp_eye.x) +
+                (cam.eye_cm.y - exp_eye.y) * (cam.eye_cm.y - exp_eye.y) +
+                (cam.eye_cm.z - exp_eye.z) * (cam.eye_cm.z - exp_eye.z));
+            const double tgt_dist = std::sqrt(
+                (cam.target_cm.x - exp_target.x) * (cam.target_cm.x - exp_target.x) +
+                (cam.target_cm.y - exp_target.y) * (cam.target_cm.y - exp_target.y) +
+                (cam.target_cm.z - exp_target.z) * (cam.target_cm.z - exp_target.z));
+            ctx.Check(eye_dist <= 0.1, pfx + "eye_cm within 0.1 cm (err=" + std::to_string(eye_dist) + ")");
+            ctx.Check(tgt_dist <= 0.1, pfx + "target_cm within 0.1 cm (err=" + std::to_string(tgt_dist) + ")");
+
+            // Matrix translation matches eye_cm:
+            ctx.CheckNear(cam.world_matrix_ue[12], cam.eye_cm.x, 1e-6, pfx + "matrix tx == eye_cm.x");
+            ctx.CheckNear(cam.world_matrix_ue[13], cam.eye_cm.y, 1e-6, pfx + "matrix ty == eye_cm.y");
+            ctx.CheckNear(cam.world_matrix_ue[14], cam.eye_cm.z, 1e-6, pfx + "matrix tz == eye_cm.z");
+
+            // Forward and orthonormalized up angles match expected within 0.1 deg, and rotation matrix is proper (det == +1):
+            // (Some classic SketchUp files store un-orthogonalized world-up [0, 0, 1] in page.up.)
+            const Vec3d exp_fwd{
+                exp_target.x - exp_eye.x,
+                exp_target.y - exp_eye.y,
+                exp_target.z - exp_eye.z,
+            };
+            const Vec3d exp_right{
+                exp_up.y * exp_fwd.z - exp_up.z * exp_fwd.y,
+                exp_up.z * exp_fwd.x - exp_up.x * exp_fwd.z,
+                exp_up.x * exp_fwd.y - exp_up.y * exp_fwd.x,
+            };
+            const Vec3d exp_true_up{
+                exp_fwd.y * exp_right.z - exp_fwd.z * exp_right.y,
+                exp_fwd.z * exp_right.x - exp_fwd.x * exp_right.z,
+                exp_fwd.x * exp_right.y - exp_fwd.y * exp_right.x,
+            };
+            const double fwd_err_deg = angle_deg_between(cam.forward, exp_fwd);
+            const double up_err_deg = angle_deg_between(cam.up, exp_true_up);
+            ctx.Check(fwd_err_deg <= 0.1, pfx + "forward angle within 0.1 deg (err=" + std::to_string(fwd_err_deg) + ")");
+            ctx.Check(up_err_deg <= 0.1, pfx + "up angle within 0.1 deg (err=" + std::to_string(up_err_deg) + ")");
+
+            const auto& m = cam.world_matrix_ue;
+            const double det =
+                m[0] * (m[5] * m[10] - m[6] * m[9]) -
+                m[1] * (m[4] * m[10] - m[6] * m[8]) +
+                m[2] * (m[4] * m[9] - m[5] * m[8]);
+            ctx.CheckNear(det, 1.0, 1e-6, pfx + "camera rotation determinant == +1");
+
+            const bool exp_parallel = ev.at("parallel").get<bool>();
+            ctx.CheckEq(cam.parallel, exp_parallel, pfx + "parallel projection flag");
+            ctx.CheckNear(cam.aspect_ratio, 16.0 / 9.0, 1e-6, pfx + "aspect_ratio == 16/9");
+
+            if (exp_parallel) {
+                const double exp_h = ev.at("ortho_height_cm").get<double>();
+                ctx.CheckNear(cam.ortho_height_cm, exp_h, 0.1, pfx + "ortho_height_cm within 0.1 cm");
+                ctx.CheckNear(cam.ortho_width_16_9_cm, exp_h * (16.0 / 9.0), 0.2, pfx + "ortho_width_16_9_cm == height * 16/9");
+            } else {
+                const double exp_vfov = ev.at("fov_vertical_degrees").get<double>();
+                const double exp_hfov = ev.at("fov_horizontal_degrees_16_9").get<double>();
+                ctx.CheckNear(cam.fov_vertical_deg, exp_vfov, 0.1, pfx + "fov_vertical_deg within 0.1 deg");
+                ctx.CheckNear(cam.fov_horizontal_16_9_deg, exp_hfov, 0.1, pfx + "fov_horizontal_16_9_deg within 0.1 deg");
+            }
+        }
+    }
+
+    // 2. Synthetic edge cases:
+    // - A scene with use_camera() == false (capture_flags bit 0 cleared) produces no camera.
+    // - A scene without eye/target/up produces no camera.
+    // - Duplicate scene names keep their exact label and get distinct deterministic UIDs.
+    {
+        openskp::InstancedScene synth;
+
+        openskp::Page no_cam_flag;
+        no_cam_flag.name = "Tag toggle only";
+        no_cam_flag.eye = openskp::Vec3{100.0, 0.0, 100.0};
+        no_cam_flag.target = openskp::Vec3{0.0, 0.0, 0.0};
+        no_cam_flag.up = openskp::Vec3{0.0, 0.0, 1.0};
+        no_cam_flag.capture_flags = std::uint32_t{0}; // PAGE_USE_CAMERA (0x001) cleared!
+
+        openskp::Page missing_eye;
+        missing_eye.name = "No eye";
+        missing_eye.target = openskp::Vec3{0.0, 0.0, 0.0};
+        missing_eye.up = openskp::Vec3{0.0, 0.0, 1.0};
+        missing_eye.capture_flags = std::uint32_t{1};
+
+        openskp::Page valid1;
+        valid1.name = "View";
+        valid1.eye = openskp::Vec3{100.0, -200.0, 50.0};
+        valid1.target = openskp::Vec3{0.0, 0.0, 0.0};
+        valid1.up = openskp::Vec3{0.0, 0.0, 1.0};
+        valid1.fov = 40.0;
+        valid1.capture_flags = std::uint32_t{1};
+
+        openskp::Page valid2 = valid1;
+        valid2.parallel = true;
+        valid2.ortho_height = 500.0; // inches -> 1270.0 cm
+
+        synth.pages = {no_cam_flag, missing_eye, valid1, valid2};
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromScene(synth, "synth_cams");
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "synth_cams FromScene ok");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const ImportPlan& sp = *loaded.plan();
+            ctx.CheckEq(sp.scene_count, std::size_t{4}, "synth_cams scene_count counts all 4 pages");
+            ctx.CheckEq(sp.cameras.size(), std::size_t{2}, "synth_cams emits only the 2 scenes that save a camera");
+            if (sp.cameras.size() == 2) {
+                ctx.CheckEq(sp.cameras[0].name, std::string("View"), "synth_cams cam[0] keeps exact name");
+                ctx.CheckEq(sp.cameras[1].name, std::string("View"), "synth_cams cam[1] keeps exact name");
+                ctx.Check(sp.cameras[0].uid != sp.cameras[1].uid, "synth_cams duplicate names get distinct UIDs");
+                ctx.Check(!sp.cameras[0].parallel, "synth_cams cam[0] is perspective");
+                ctx.Check(sp.cameras[1].parallel, "synth_cams cam[1] is parallel");
+                ctx.CheckNear(sp.cameras[1].ortho_height_cm, 1270.0, 0.01, "synth_cams cam[1] ortho_height_cm == 500 * 2.54");
+                ctx.CheckNear(sp.cameras[0].eye_cm.x, 254.0, 0.01, "synth_cams eye.x inches -> cm");
+                ctx.CheckNear(sp.cameras[0].eye_cm.y, 508.0, 0.01, "synth_cams eye.y flipped and inches -> cm");
+                ctx.CheckNear(sp.cameras[0].eye_cm.z, 127.0, 0.01, "synth_cams eye.z inches -> cm");
+            }
+        }
+    }
+}
+
 void TestAllTestModels(const std::filesystem::path& repo_root, TestContext& ctx) {
     const std::vector<std::string> stems = {
         "far_origin",
@@ -2618,6 +2811,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "skewed_parts") {
         ran_any = true;
         TestSkewedParts(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "scenes_as_cameras") {
+        ran_any = true;
+        TestScenesAsCameras(repo_root, ctx);
     }
     if (filter == "all" || filter == "all_test_models") {
         ran_any = true;
