@@ -122,6 +122,7 @@ private:
 		bool bTagHidden = false;
 		bool bAncestorHidden = false;
 		bool bEffectiveVisible = true;
+		TMap<FString, FString> SketchUpAttributes;
 	};
 
 	void ApplyFixedLevelReimportSettings();

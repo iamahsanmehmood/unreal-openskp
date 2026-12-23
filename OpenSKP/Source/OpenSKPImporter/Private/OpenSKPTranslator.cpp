@@ -349,6 +349,47 @@ bool UOpenSKPTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContai
 		}
 		SceneNode->SetCustomActorVisibility(NodePlan.effective_visible);
 
+		// SPEC section 15 (#14): attach SketchUp Dynamic Component properties ("dynamic_attributes.<key>")
+		// and attribute dictionary entries ("<dictionary>.<key>") first, then write plugin-owned OpenSKP.*
+		// keys last so SketchUp data can never overwrite plugin or Interchange metadata.
+		for (const std::string& SkippedKey : NodePlan.skipped_reserved_attribute_keys)
+		{
+			const FString SkippedKeyStr = Utf8ToFString(SkippedKey);
+			UE_LOG(
+				LogOpenSKPTranslator,
+				Warning,
+				TEXT("Skipping SketchUp attribute '%s' on '%s' because it collides with reserved OpenSKP/Interchange metadata."),
+				*SkippedKeyStr,
+				*DisplayLabel);
+			if (Results)
+			{
+				UInterchangeResultWarning_Generic* Warning =
+					Results->Add<UInterchangeResultWarning_Generic>();
+				if (Warning)
+				{
+					Warning->SourceAssetName = SourceData ? SourceData->GetFilename() : FString();
+					Warning->DestinationAssetName = DisplayLabel;
+					Warning->AssetType = UInterchangeSceneNode::StaticClass();
+					Warning->Text = FText::Format(
+						NSLOCTEXT(
+							"OpenSKPTranslator",
+							"SkippedReservedSketchUpAttribute",
+							"Skipped SketchUp attribute '{0}' on '{1}' because its prefix is reserved for OpenSKP/Interchange metadata."),
+						FText::FromString(SkippedKeyStr),
+						FText::FromString(DisplayLabel));
+				}
+			}
+		}
+
+		for (const openskp_unreal::PlannedAttribute& Attr : NodePlan.attributes)
+		{
+			UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
+				SceneNode,
+				Utf8ToFString(Attr.key),
+				Utf8ToFString(Attr.value),
+				FString());
+		}
+
 		const FString OriginalNodeName = Utf8ToFString(bIsRoot ? Plan.model_name : NodePlan.source_name);
 		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute_FString(
 			SceneNode,

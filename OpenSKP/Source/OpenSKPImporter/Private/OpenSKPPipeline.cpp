@@ -767,6 +767,42 @@ namespace
 			: FString::Printf(TEXT("%s/%s/%s"), *BasePath, *SubPath, *AssetName);
 	}
 
+	bool IsReservedMetadataKeyName(const FString& Key)
+	{
+		return Key.StartsWith(TEXT("OpenSKP."), ESearchCase::IgnoreCase)
+			|| Key.StartsWith(TEXT("Interchange"), ESearchCase::IgnoreCase);
+	}
+
+	void CollectSketchUpAttributesFromNode(
+		const UInterchangeBaseNode* Node,
+		TMap<FString, FString>& OutAttributes)
+	{
+		OutAttributes.Reset();
+		if (!Node)
+		{
+			return;
+		}
+		TArray<FInterchangeUserDefinedAttributeInfo> AttrInfos;
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(Node, AttrInfos);
+		for (const FInterchangeUserDefinedAttributeInfo& Info : AttrInfos)
+		{
+			if (IsReservedMetadataKeyName(Info.Name))
+			{
+				continue;
+			}
+			FString Val;
+			FString PayloadKey;
+			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute_FString(
+				Node,
+				Info.Name,
+				Val,
+				PayloadKey))
+			{
+				OutAttributes.Add(Info.Name, Val);
+			}
+		}
+	}
+
 	void ApplyOpenSKPActorMetadataTagAndVisibility(
 		AActor* Actor,
 		const FString& SceneImportKey,
@@ -780,7 +816,9 @@ namespace
 		bool bTagHidden,
 		bool bAncestorHidden,
 		bool bEffectiveVisible,
-		bool bHasVisibilityAttrs)
+		bool bHasVisibilityAttrs,
+		const TMap<FString, FString>& SketchUpAttributes,
+		bool bSyncSketchUpAttributes)
 	{
 		if (!Actor)
 		{
@@ -810,6 +848,31 @@ namespace
 
 		if (RootUserData)
 		{
+			// Sync SketchUp attribute entries first (removing stale SketchUp keys on reimport
+			// while preserving OpenSKP.* and Interchange* entries), then write plugin keys last (#14).
+			if (bSyncSketchUpAttributes)
+			{
+				TArray<FString> KeysToRemove;
+				for (const TPair<FString, FString>& ExistingEntry : RootUserData->MetaData)
+				{
+					if (!IsReservedMetadataKeyName(ExistingEntry.Key))
+					{
+						KeysToRemove.Add(ExistingEntry.Key);
+					}
+				}
+				for (const FString& StaleKey : KeysToRemove)
+				{
+					RootUserData->MetaData.Remove(StaleKey);
+				}
+				for (const TPair<FString, FString>& AttrEntry : SketchUpAttributes)
+				{
+					if (!IsReservedMetadataKeyName(AttrEntry.Key))
+					{
+						RootUserData->MetaData.Add(AttrEntry.Key, AttrEntry.Value);
+					}
+				}
+			}
+
 			if (!SceneImportKey.IsEmpty())
 			{
 				RootUserData->MetaData.Add(UOpenSKPTranslator::SceneImportKeyAttributeKey, SceneImportKey);
@@ -1254,6 +1317,8 @@ void UOpenSKPLevelPipeline::ExecutePipeline(
 			Spec.bEffectiveVisible,
 			PayloadKey);
 
+		CollectSketchUpAttributesFromNode(SceneNode, Spec.SketchUpAttributes);
+
 		if (!SceneNode->GetCustomLocalTransform(Spec.LocalTransform))
 		{
 			ActorFactoryNode->GetCustomLocalTransform(Spec.LocalTransform);
@@ -1466,6 +1531,9 @@ void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
 		const bool bHasEffectiveVisibleAttr =
 			ReadBoolAttr(UOpenSKPTranslator::EffectiveVisibleAttributeKey, bEffectiveVisible);
 
+		TMap<FString, FString> SketchUpAttributes;
+		CollectSketchUpAttributesFromNode(FactoryNode, SketchUpAttributes);
+
 		ApplyOpenSKPActorMetadataTagAndVisibility(
 			SpawnedActor,
 			CurrentSceneImportKey,
@@ -1479,7 +1547,9 @@ void UOpenSKPLevelPipeline::ExecutePostImportPipeline(
 			bTagHidden,
 			bAncestorHidden,
 			bEffectiveVisible,
-			bHasEffectiveVisibleAttr || bHasHiddenAttr || bHasTagHiddenAttr || bHasAncestorHiddenAttr);
+			bHasEffectiveVisibleAttr || bHasHiddenAttr || bHasTagHiddenAttr || bHasAncestorHiddenAttr,
+			SketchUpAttributes,
+			/*bSyncSketchUpAttributes=*/FactoryNode != nullptr);
 		return;
 	}
 
@@ -1810,7 +1880,9 @@ void UOpenSKPLevelPipeline::RunDeferredLevelReconciliation(
 				Spec.bTagHidden,
 				Spec.bAncestorHidden,
 				Spec.bEffectiveVisible,
-				/*bHasVisibilityAttrs=*/!Spec.bIsCameraGroupOrNode);
+				/*bHasVisibilityAttrs=*/!Spec.bIsCameraGroupOrNode,
+				Spec.SketchUpAttributes,
+				/*bSyncSketchUpAttributes=*/!Spec.bIsCameraGroupOrNode);
 
 			ReconciledByUid.Add(Spec.PlacementUid, TargetActor);
 			ReconciledActorSet.Add(TargetActor);

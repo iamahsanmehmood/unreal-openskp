@@ -85,6 +85,14 @@ bool IsAllowedUnrealAsciiAssetChar(unsigned char c) noexcept {
            c == '-';
 }
 
+bool IsReservedMetadataKey(std::string_view key) noexcept {
+    // Reserve any key starting with "OpenSKP." or "Interchange" (ASCII case-insensitive),
+    // because Unreal's TMap<FString, FString> ignores ASCII case and reimport/Interchange
+    // rely on OpenSKP.* and Interchange* metadata entries (#14).
+    const std::string lower = AsciiLowerKey(key);
+    return lower.rfind("openskp.", 0) == 0 || lower.rfind("interchange", 0) == 0;
+}
+
 std::string NormalizePlacementGuid(std::string_view raw_guid) {
     std::string out;
     out.reserve(raw_guid.size());
@@ -943,6 +951,41 @@ ImportPlan BuildPlanFromSceneInternal(
                 out.mesh_index = it->second;
                 plan.meshes[it->second].placed_count += 1;
             }
+        }
+
+        // Collect SketchUp Dynamic Component properties ("dynamic_attributes.<key>") and
+        // attribute dictionary entries ("<dictionary>.<key>") as unchanged text (#14).
+        // Skip keys colliding with reserved plugin/Interchange prefixes so they can never
+        // overwrite OpenSKP.* or Interchange* metadata used by reimport.
+        if (!src_node.properties.empty() || !src_node.attribute_dictionaries.empty()) {
+            std::map<std::string, std::string, UnsignedLexCompare> collected_attrs;
+            std::set<std::string, UnsignedLexCompare> skipped_reserved;
+
+            for (const auto& prop_kv : src_node.properties) {
+                const std::string full_key = "dynamic_attributes." + prop_kv.first;
+                if (IsReservedMetadataKey(full_key)) {
+                    skipped_reserved.insert(full_key);
+                    continue;
+                }
+                collected_attrs[full_key] = prop_kv.second;
+            }
+            for (const auto& dict_kv : src_node.attribute_dictionaries) {
+                const std::string& dict_name = dict_kv.first;
+                for (const auto& entry_kv : dict_kv.second) {
+                    const std::string full_key = dict_name + "." + entry_kv.first;
+                    if (IsReservedMetadataKey(full_key)) {
+                        skipped_reserved.insert(full_key);
+                        continue;
+                    }
+                    collected_attrs[full_key] = entry_kv.second;
+                }
+            }
+
+            out.attributes.reserve(collected_attrs.size());
+            for (auto& kv : collected_attrs) {
+                out.attributes.push_back(PlannedAttribute{kv.first, std::move(kv.second)});
+            }
+            out.skipped_reserved_attribute_keys.assign(skipped_reserved.begin(), skipped_reserved.end());
         }
 
         if (depth == 0) {

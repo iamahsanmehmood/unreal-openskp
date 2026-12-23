@@ -2717,6 +2717,170 @@ void TestScenesAsCameras(const std::filesystem::path& repo_root, TestContext& ct
     }
 }
 
+void TestActorAttributes(const std::filesystem::path& repo_root, TestContext& ctx) {
+    // 1. attributes.skp: verify every placement's Dynamic Component properties
+    // ("dynamic_attributes.<key>") and attribute_dictionaries ("<dictionary>.<key>")
+    // match tests/expected/attributes.json, including empty values, same key in two
+    // dictionaries, non-English UTF-8 text, and zero extra attributes on Plain block (#14).
+    {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / "attributes.skp";
+        const std::filesystem::path json_path = repo_root / "tests" / "expected" / "attributes.json";
+        json expected;
+        if (LoadExpectedJson(json_path, expected, ctx)) {
+            const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+            ctx.Check(loaded.ok() && loaded.plan() != nullptr, "attributes.skp loaded");
+            if (loaded.ok() && loaded.plan() != nullptr) {
+                const ImportPlan& plan = *loaded.plan();
+
+                std::map<std::string, std::map<std::string, std::string>> actual_by_path;
+                auto walk = [&](auto& self, const PlannedNode& node, const std::string& path) -> void {
+                    ctx.CheckEq(
+                        node.skipped_reserved_attribute_keys.size(),
+                        std::size_t{0},
+                        "attributes.skp [" + path + "] has 0 skipped reserved keys");
+                    if (!node.attributes.empty()) {
+                        auto& kv_map = actual_by_path[path];
+                        for (const PlannedAttribute& a : node.attributes) {
+                            kv_map[a.key] = a.value;
+                        }
+                    }
+                    for (const PlannedNode& child : node.children) {
+                        self(self, child, path + "/" + child.source_name);
+                    }
+                };
+                walk(walk, plan.root_node, plan.root_node.source_name);
+
+                std::map<std::string, std::map<std::string, std::string>> expected_by_path;
+                for (const json& entry : expected.at("attributes")) {
+                    const std::string path = entry.at("path").get<std::string>();
+                    auto& kv_map = expected_by_path[path];
+                    if (entry.contains("properties")) {
+                        for (auto it = entry.at("properties").begin(); it != entry.at("properties").end(); ++it) {
+                            kv_map["dynamic_attributes." + it.key()] = it.value().get<std::string>();
+                        }
+                    }
+                    if (entry.contains("attribute_dictionaries")) {
+                        for (auto dit = entry.at("attribute_dictionaries").begin();
+                             dit != entry.at("attribute_dictionaries").end();
+                             ++dit) {
+                            const std::string dict_name = dit.key();
+                            for (auto kit = dit.value().begin(); kit != dit.value().end(); ++kit) {
+                                kv_map[dict_name + "." + kit.key()] = kit.value().get<std::string>();
+                            }
+                        }
+                    }
+                }
+
+                ctx.CheckEq(
+                    actual_by_path.size(),
+                    expected_by_path.size(),
+                    "attributes.skp node count with attributes == 3 (Plain block has none)");
+                ctx.Check(
+                    actual_by_path.find("ROOT/Plain block") == actual_by_path.end(),
+                    "attributes.skp Plain block has no attributes");
+
+                for (const auto& exp_pair : expected_by_path) {
+                    const auto act_it = actual_by_path.find(exp_pair.first);
+                    ctx.Check(act_it != actual_by_path.end(), "attributes.skp found node " + exp_pair.first);
+                    if (act_it == actual_by_path.end()) {
+                        continue;
+                    }
+                    ctx.CheckEq(
+                        act_it->second.size(),
+                        exp_pair.second.size(),
+                        "attributes.skp [" + exp_pair.first + "] attribute key count");
+                    for (const auto& kv : exp_pair.second) {
+                        const auto val_it = act_it->second.find(kv.first);
+                        ctx.Check(
+                            val_it != act_it->second.end(),
+                            "attributes.skp [" + exp_pair.first + "] has key '" + kv.first + "'");
+                        if (val_it != act_it->second.end()) {
+                            ctx.CheckEq(
+                                val_it->second,
+                                kv.second,
+                                "attributes.skp [" + exp_pair.first + "] key '" + kv.first + "' value");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. All other 14 test models have zero SketchUp attributes (no regressions).
+    const std::vector<std::string> non_attr_models = {
+        "far_origin",
+        "garden_studio",
+        "garden_studio_su2017",
+        "garden_studio_su2025",
+        "hidden_tags",
+        "mirrored_scaled",
+        "nested_levels",
+        "reimport_before_2021",
+        "reimport_after_2021",
+        "reimport_before_classic",
+        "reimport_after_classic",
+        "skewed",
+        "two_sided",
+        "unpainted",
+    };
+    for (const std::string& stem : non_attr_models) {
+        const std::filesystem::path skp_path = repo_root / "tests" / "models" / (stem + ".skp");
+        const LoadedImportPlan loaded = LoadedImportPlan::FromFile(PathToUtf8String(skp_path));
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "[" + stem + "] loaded for attribute absence check");
+        if (!loaded.ok() || loaded.plan() == nullptr) {
+            continue;
+        }
+        std::size_t total_attrs = 0;
+        auto count_attrs = [&](auto& self, const PlannedNode& node) -> void {
+            total_attrs += node.attributes.size();
+            for (const PlannedNode& c : node.children) {
+                self(self, c);
+            }
+        };
+        count_attrs(count_attrs, loaded.plan()->root_node);
+        ctx.CheckEq(total_attrs, std::size_t{0}, "[" + stem + "] has 0 SketchUp attributes");
+    }
+
+    // 3. Reserved prefix guard (#14 review): SketchUp dictionaries named "OpenSKP" (any case)
+    // or starting with "Interchange" (any case) must never overwrite plugin/Interchange metadata;
+    // colliding keys are skipped and recorded in skipped_reserved_attribute_keys while safe keys stay.
+    {
+        openskp::InstancedScene synth;
+        openskp::InstancedNode item;
+        item.name = "Guarded part";
+        item.definition_name = "Part";
+        item.properties["fire_rating"] = "EI60";
+        item.attribute_dictionaries["BIM"]["sku"] = "SAFE-1";
+        item.attribute_dictionaries["OpenSKP"]["PlacementUid"] = "hijack";
+        item.attribute_dictionaries["openskp"]["SketchUpName"] = "hijack_lower";
+        item.attribute_dictionaries["Interchange"]["FactoryNodeUid"] = "hijack_ic";
+        item.attribute_dictionaries["InterchangeCustom"]["foo"] = "hijack_ic_prefix";
+        synth.scene_hierarchy.children.push_back(std::move(item));
+
+        const LoadedImportPlan loaded = LoadedImportPlan::FromScene(synth, "reserved_guard");
+        ctx.Check(loaded.ok() && loaded.plan() != nullptr, "reserved_guard FromScene ok");
+        if (loaded.ok() && loaded.plan() != nullptr) {
+            const PlannedNode& n = loaded.plan()->root_node.children[0];
+            ctx.CheckEq(n.attributes.size(), std::size_t{2}, "reserved_guard keeps only 2 safe attributes");
+            if (n.attributes.size() == 2) {
+                ctx.CheckEq(n.attributes[0].key, std::string("BIM.sku"), "safe attr[0] key");
+                ctx.CheckEq(n.attributes[0].value, std::string("SAFE-1"), "safe attr[0] value");
+                ctx.CheckEq(n.attributes[1].key, std::string("dynamic_attributes.fire_rating"), "safe attr[1] key");
+                ctx.CheckEq(n.attributes[1].value, std::string("EI60"), "safe attr[1] value");
+            }
+            ctx.CheckEq(
+                n.skipped_reserved_attribute_keys.size(),
+                std::size_t{4},
+                "reserved_guard recorded all 4 colliding OpenSKP/Interchange keys");
+            for (const PlannedAttribute& a : n.attributes) {
+                const std::string low = AsciiLower(a.key);
+                ctx.Check(low.rfind("openskp.", 0) != 0, "reserved_guard no OpenSKP.* key leaked");
+                ctx.Check(low.rfind("interchange", 0) != 0, "reserved_guard no Interchange* key leaked");
+            }
+        }
+    }
+}
+
 void TestAllTestModels(const std::filesystem::path& repo_root, TestContext& ctx) {
     const std::vector<std::string> stems = {
         "far_origin",
@@ -2815,6 +2979,10 @@ int main(int argc, char** argv) {
     if (filter == "all" || filter == "scenes_as_cameras") {
         ran_any = true;
         TestScenesAsCameras(repo_root, ctx);
+    }
+    if (filter == "all" || filter == "actor_attributes") {
+        ran_any = true;
+        TestActorAttributes(repo_root, ctx);
     }
     if (filter == "all" || filter == "all_test_models") {
         ran_any = true;
