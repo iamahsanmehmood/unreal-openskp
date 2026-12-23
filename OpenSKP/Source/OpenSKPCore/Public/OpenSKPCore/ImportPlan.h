@@ -93,6 +93,11 @@ struct PlannedMesh {
     std::size_t placed_count = 0;
 };
 
+struct PlannedAttribute {
+    std::string key;
+    std::string value;
+};
+
 struct PlannedNode {
     std::string uid;
     std::string source_guid;
@@ -106,6 +111,13 @@ struct PlannedNode {
     bool ancestor_hidden = false;
     bool effective_visible = true;
     std::optional<std::size_t> mesh_index;
+    // SketchUp Dynamic Component properties ("dynamic_attributes.<key>") and attribute
+    // dictionary entries ("<dictionary>.<key>"), sorted by key (#14). Empty when the
+    // placement has no SketchUp attributes. Any key starting with "OpenSKP." or
+    // "Interchange" (case-insensitively) is skipped and recorded in
+    // skipped_reserved_attribute_keys so SketchUp data never overwrites plugin metadata.
+    std::vector<PlannedAttribute> attributes;
+    std::vector<std::string> skipped_reserved_attribute_keys;
     // Row-vector 4x4 matrix in Unreal space (centimetres, Z up, left-handed),
     // matching FMatrix::M[r][c] = local_matrix_ue[r * 4 + c]:
     // rows 0..2 are the local X, Y, Z axes; row 3 is (Tx, Ty, Tz, 1) in cm.

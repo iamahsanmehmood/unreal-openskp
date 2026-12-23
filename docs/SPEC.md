@@ -376,6 +376,26 @@ What building the library inside Unreal needs, all in `OpenSKPCore.Build.cs` or 
 2. Level 2 (`OpenSKP.Cameras.*`): verifies `garden_studio.skp` creates `Scenes` + 4 cameras (`Garden`, `Deck`, `Inside`, `Plan`) on Import Into Level, `0` actors on Content Browser import, exact transforms/projections/FOV/OrthoWidth, model bounds excluding cameras, in-place reimport without duplicates, and `bImportCameras = false` skipping `Scenes` and all cameras.
 3. Level 3: pictures rendered through all 4 imported cameras of `garden_studio.skp` compared next to `tests/reference/`.
 
-## 15. After 0.1
+## 15. Attribute data on the actors
 
-In rough order: attribute data as metadata, instanced components for many copies, loose edges, export to `.skp`, import while the game runs, macOS, Fab.
+**Decided (#14).** SketchUp attribute dictionaries (`InstancedNode::attribute_dictionaries`) and Dynamic Component properties (`InstancedNode::properties`) arrive on each placed actor's root component (`UInterchangeAssetUserData::MetaData`, runtime module) on **File → Import Into Level…**, so BIM, facility, and custom metadata can be inspected in the Details panel and read from Blueprint, Python, or C++ in both Editor and packaged builds.
+
+| In SketchUp | Key in `UInterchangeAssetUserData::MetaData` |
+| --- | --- |
+| Dynamic Component property (`InstancedNode::properties`) | `dynamic_attributes.<key>` |
+| Attribute dictionary entry (`InstancedNode::attribute_dictionaries`) | `<dictionary>.<key>` |
+| Empty string value (`""`) | Stored as an empty string (`""`), never dropped |
+| Non-English UTF-8 text | Preserved verbatim |
+| Node with no SketchUp attributes | No extra keys (only the plugin's own `OpenSKP.*` keys) |
+
+- **Reserved-prefix guard:** SketchUp dictionaries named `OpenSKP` (any letter case) or starting with `Interchange` (any letter case) are never allowed to overwrite plugin or engine metadata (`OpenSKP.*`, `Interchange*`). Colliding keys are skipped, each skipped key emits a warning in Unreal's Message Log (`UInterchangeResultWarning_Generic`) and `LogOpenSKP`, and plugin `OpenSKP.*` keys are always written last.
+- **Reimport syncing:** Reimporting updates modified SketchUp attribute values, adds newly added keys, and removes SketchUp keys that were deleted from the `.skp` file, while leaving plugin `OpenSKP.*` and engine `Interchange*` keys intact.
+- **Persistence:** Because `UInterchangeAssetUserData::MetaData` is serialized on the actor's root component, all SketchUp attributes survive saving the level (`.umap`), unloading it, and reopening it.
+
+**Check.**
+1. Level 1 (`actor_attributes`): every node's collected attributes on `tests/models/attributes.skp` match `tests/expected/attributes.json`, every other test model emits zero SketchUp attributes, and synthetic dictionaries with reserved prefixes (`OpenSKP`, `openskp`, `Interchange`, `InterchangeCustom`) are skipped and reported in `skipped_reserved_attribute_keys`.
+2. Level 2 (`OpenSKP.Attributes.ImportReadbackAndReimportSync` and `OpenSKP.Attributes.SaveUnloadAndReloadPersistence`): verifies all keys and values (including empty strings, duplicate key names across dictionaries, and UTF-8 strings) on `Fire door`, `Wall assembly`, `Acoustic panel`, and `Plain block`, verifies reimport adds/updates/removes SketchUp keys without touching `OpenSKP.*`, and verifies full persistence across saving, unloading, and reloading a `.umap`.
+
+## 16. After 0.1
+
+In rough order: instanced components for many copies, loose edges, export to `.skp`, import while the game runs, macOS, Fab.

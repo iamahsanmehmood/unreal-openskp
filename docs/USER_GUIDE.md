@@ -107,6 +107,30 @@ Importing `garden_studio.skp` into `/Game/Imports` organises its assets under on
 - **Reimport:** Reimporting the `.skp` file into the same level updates the imported cameras in place without creating duplicates.
 - **Current limit:** Tags that an individual SketchUp scene hides (such as `Inside` hiding `Roof` in `garden_studio.skp`) are not toggled automatically by Unreal camera actors; toggle the corresponding Layer in **Window → Layers** if you want to match that view.
 
+### Attribute data
+
+- **SketchUp dictionaries and Dynamic Component properties arrive on actors:** When using **File → Import Into Level…**, every SketchUp attribute dictionary entry and Dynamic Component property on a group or component instance is stored on the placed actor's root component (`UInterchangeAssetUserData`, which is part of Unreal's runtime Interchange module so it works in both the Editor and packaged builds):
+  - Dynamic Component properties are keyed as `dynamic_attributes.<key>` (for example `dynamic_attributes.fire_rating`).
+  - Attribute dictionary entries are keyed as `<dictionary>.<key>` (for example `BIM.manufacturer` or `Facility.room`).
+  - Empty strings and non-English UTF-8 text are kept as written. Parts with no SketchUp attributes get no extra keys beyond the plugin's own `OpenSKP.*` metadata.
+- **Finding attributes in the Details panel:** Select the imported actor in the Outliner and type **`Metadata`** in the **Details** search box. (`Metadata` sits inside an **Advanced** section under **Asset User Data → Interchange User Data → Metadata**, so searching for `Metadata` is the quickest way to see every key and value.)
+
+  ![SketchUp attributes in the Unreal Details panel](images/attributes_details_metadata.png)
+
+- **Reading a value in Blueprint:**
+  1. From the imported actor reference, call **Get Root Component**.
+  2. Call **Get Asset User Data of Class** and set **In User Data Class** to **Interchange User Data**.
+  3. From the return pin, call **Get Metadata** (returns a `Map<String, String>`).
+  4. Call **Find** on the map with the SketchUp key (for example `"BIM.manufacturer"`).
+- **Reading a value in Editor Python:**
+  ```python
+  import unreal
+
+  ud = actor.root_component.get_asset_user_data_of_class(unreal.InterchangeUserData)
+  manufacturer = ud.metadata.get("BIM.manufacturer") if ud else None
+  ```
+- **Reimport and reserved prefixes:** Reimporting updates changed attribute values, adds new keys, and removes keys deleted in SketchUp, and all attributes survive saving and reopening the level. SketchUp dictionaries named `OpenSKP` (any letter case) or starting with `Interchange` (any letter case) are skipped with a warning in the Message Log so they can never overwrite plugin or engine metadata.
+
 ### Importing again (reimport)
 
 - **Assets:** Importing the same `.skp` file again into the same Content Browser folder — or right-clicking an imported Static Mesh, Material Instance, or Texture and choosing **Reimport** — updates existing meshes, materials, and textures in place without creating duplicate copies.
@@ -153,9 +177,9 @@ ctest --test-dir core-tests/build --output-on-failure
   - Renaming a component definition in an older SketchUp file makes its parts count as removed plus new.
   - Moving a part into another group or component counts as removed plus new.
   - **Undo** (`Ctrl+Z`) reverts the level actor changes, not the updated `.uasset` assets in the Content Browser.
+- **Scenes as cameras:** Renaming a scene in SketchUp creates a new camera on the next import (a camera's reimport ID comes from its scene name), and perspective / parallel camera sizing assumes a 16:9 viewport.
 - **SketchUp features not imported yet:**
   - Standalone loose edges, construction lines, and curves that do not bound a face
   - Text labels, dimensions, and section planes
-  - SketchUp attribute dictionaries / Dynamic Component metadata
   - Automatic Instanced Static Mesh (`ISM` / `HISM`) batching for repeated copies
 - **Parts far from their own origin (>100 m):** When a component's geometry is drawn more than 100 m from its own local origin in SketchUp, OpenSKP 1.10.0 stores the mesh vertices relative to a local `mesh_origin` and folds that offset into the placed actor's transform (and removes it for child actors). World positions and overall model bounds stay exact, while that part's pivot sits near its geometry rather than at the far origin.
